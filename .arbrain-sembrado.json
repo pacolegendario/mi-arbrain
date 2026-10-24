@@ -1,0 +1,29 @@
+{
+ "semilla": {
+  "version": "0.2.10",
+  "archivos": [
+   ".claude/daily/.gitkeep",
+   ".claude/diario/.gitkeep",
+   ".claude/knowledge/index.md",
+   ".claude/knowledge/log.md",
+   ".claude/memory/MEMORY-archivo.md",
+   ".claude/memory/MEMORY-indice.md",
+   ".claude/memory/MEMORY-user.md",
+   ".claude/memory/MEMORY.md",
+   ".claude/memory/feedback/.gitkeep",
+   ".claude/memory/feedback/README.md",
+   ".claude/memory/project/.gitkeep",
+   ".claude/memory/project/README.md",
+   ".claude/memory/project/meta-90-dias.md",
+   ".claude/memory/project/mi-camino.md",
+   ".claude/memory/reference/.gitkeep",
+   ".claude/memory/reference/README.md",
+   ".claude/memory/user/.gitkeep",
+   ".claude/memory/user/README.md",
+   ".claude/now.md",
+   ".claude/plan/calendario.json",
+   ".claude/plan/habitos.json",
+   ".claude/plan/objetivos.md"
+  ]
+ }
+}
