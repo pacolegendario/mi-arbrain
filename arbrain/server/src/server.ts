@@ -43,6 +43,8 @@ import { forkConversation, forkClaudeEnHijo, copiarAjustes, ForkRejected } from 
 import { nativeAwareControlAccess } from './chat-runtime/native-control-proof.js'
 import { readClaudeInventory, readCodexInventory, renderRuntimeInventory, type InventoryKind } from './chat-runtime/runtime-inventory.js'
 import { claudeRuntimePool } from './chat-runtime/claude-pool.js'
+import { deshacerDesde, rehacer, abrirConSdk } from './chat-runtime/deshacer.js'
+import { entornoClaude } from './cliente/cofre.js'
 import { changeChatControls, effortControlPatch, ultracodeControlPatch } from './chat-runtime/chat-controls.js'
 import { hostname } from 'node:os'
 import { readFileSync, readdirSync, statSync, existsSync, openSync, readSync, closeSync, realpathSync } from 'fs'
@@ -64,19 +66,26 @@ import { deliveryOutcome } from './chat-runtime/delivery-outcome.js'
 import { compactDelivery } from './chat-runtime/delivery-compact.js'
 import { getCommandCatalog } from './chat-runtime/command-catalog.js'
 import { parseGoalCommand, goalView, formatGoal, GOAL_HELP, GOAL_NO_THREAD, interceptsGoal } from './chat-runtime/chat-goal.js'
+import { comandoMetaLocal, EstadoMetas, estadoMetas, textoComandoLocal } from './chat-runtime/meta-claude.js'
 import { downloadFromUrl, buildAttachmentMessage, esDocumento, validarAdjunto } from './media.js'
-import { synthesizeSpeech } from './voice.js'
+import { synthesizeSpeech, synthesizeLector, LECTOR_SPEED } from './voice.js'
 import { getDb, getSession, setSession, clearSession, listTasks, getTask, updateTaskStatus, updateTaskAfterRun, saveQueryUsage, getUsageSummary, getCronSession, setCronSession, getChatOverrides, setChatOverrides } from './db.js'
 import { computeNextRun, runDueTasks, executeCronJob, CRON_TZ } from './scheduler.js'
 import { saveConversationTurn } from './memory.js'
 import { logger } from './logger.js'
 import { validateInput, validateUrl, redactSecrets, MAX_DOWNLOAD_SIZE } from './security.js'
 import { opsLogger, type OpsEvent } from './ops-logger.js'
-import { computerUseDisponible, computerUseEncendido, estadoParaManos, marcarFuenteLocal, registrarVoz } from './manos/politica.js'
+import { computerUseDisponible, computerUseEncendido, estadoParaManos, marcarFuenteLocal, registrarDatosPropios, registrarModoManos, registrarVoz } from './manos/politica.js'
+import { datosPropios, modoPermisos } from './cliente/modo-permisos.js'
+import { avisarSistema } from './cliente/aviso-sistema.js'
 import { esEdicionCliente } from './edicion.js'
 import { estadoLlaves, faltaLlaveClaude, faltaLlaveTrasConectar, MENSAJE_FALTA_LLAVE, CODIGO_FALTA_LLAVE } from './cliente/llaves.js'
 import { hostLocalValido, rutaCanonica, rutaSoloDaniel, MENSAJE_NO_DISPONIBLE } from './cliente/rutas.js'
 import { confirmacionesDelDaemon, iniciarConfirmaciones, pedidoManos } from './cliente/confirmaciones.js'
+import { avisarTelefono, retomarEnConversacion } from './cliente/cola.js'
+import { marcarContaminada } from './guardia-agentes.js'
+import { listarReglas, resolverTarjeta, revocarRegla } from './cliente/tarjeta.js'
+import { motor as motorPty } from './motor/cliente.js'
 import { secretoConfirmarValido } from './cliente/secreto.js'
 import { cohorteDelDaemon, iniciarCohorte } from './cliente/cohorte.js'
 import { iniciarProgreso, progresoDelDaemon } from './cliente/progreso.js'
@@ -732,6 +741,24 @@ function gitLsFiles(root: string): Promise<string[]> {
 /** Atiende /apagar, /confirmaciones/*, /manos/interruptor y /cohorte/*. Devuelve true si respondió. Ya pasó el Bearer. */
 async function rutasCliente(req: IncomingMessage, res: ServerResponse, ruta: string, cuerpo: Record<string, unknown>): Promise<boolean> {
   const secretoApp = () => secretoConfirmarValido(req.headers['x-arbrain-confirmar'])
+  // Rutinas del alumno (T8, 29 oct 2026): la pestaña Rutinas del Taller y Levy con su pase (cliente/rutinas.ts).
+  if (ruta === '/schedule' || ruta.startsWith('/schedule/')) {
+    const { atenderRutinas } = await import('./cliente/rutinas.js')
+    const conPase = !isTokenValid((req.headers['authorization'] ?? '').replace('Bearer ', ''))
+    const r = atenderRutinas(req.method, ruta, cuerpo, { conPase })
+    if (r) { sendJSON(res, r.status, r.cuerpo); return true }
+  }
+  // Taller › Computadora (T16, 29 oct 2026): memoria, disco, procesador, reposo y cerrar apps (cliente/computadora.ts).
+  // Solo la app: el pase no abre `/computadora*` (cofre.ts) y cerrar o forzar exigen además su secreto.
+  if (ruta === '/computadora' || ruta.startsWith('/computadora/')) {
+    const { atenderComputadora, depsReales } = await import('./cliente/computadora.js')
+    const deps = depsReales(
+      () => { try { return listTasks().some(t => t.status === 'active' && !t.id.endsWith('-migrated')) } catch { return false } },
+      (que, motivo) => bitacoraDelDaemon()?.anotar({ herramienta: 'Computadora', que, decision: 'confirmado', motivo }),
+    )
+    const r = await atenderComputadora(req.method, ruta, cuerpo, { secretoApp: secretoApp(), deps })
+    if (r) { sendJSON(res, r.status, r.cuerpo); return true }
+  }
   if (req.method === 'POST' && ruta === '/apagar') {
     sendJSON(res, 200, { ok: true })
     setTimeout(() => { if (apagarDaemon) apagarDaemon(); else process.exit(0) }, 50)
@@ -790,20 +817,38 @@ async function rutasCliente(req: IncomingMessage, res: ServerResponse, ruta: str
     sendJSON(res, 200, await probarLlaveVoz(llaveVoz()))
     return true
   }
+  if (ruta === '/permisos/reglas' || ruta === '/permisos/reglas/quitar') {
+    // «Siempre este patrón»: visibles y revocables en Ajustes › Permisos. Solo la app (un agente no se quita ni se pone reglas).
+    if (!secretoApp()) { sendJSON(res, 403, { error: 'Solo la app puede ver o quitar reglas.' }); return true }
+    if (req.method === 'GET' && ruta === '/permisos/reglas') { sendJSON(res, 200, listarReglas()); return true }
+    if (req.method === 'POST' && ruta === '/permisos/reglas/quitar') { const r = revocarRegla(cuerpo.id); sendJSON(res, r.status, r.ok ? { ok: true, ...listarReglas() } : { error: r.error }); return true }
+    sendJSON(res, 404, { error: 'Ruta desconocida.' })
+    return true
+  }
   if (ruta === '/confirmaciones' || ruta.startsWith('/confirmaciones/')) {
     const store = confirmacionesDelDaemon()
     if (!store) { sendJSON(res, 503, { error: 'Confirmaciones no iniciadas.' }); return true }
-    if (req.method === 'GET' && ruta === '/confirmaciones') { sendJSON(res, 200, { pendientes: store.pendientes(), sandbox: sandboxActivo() }); return true }
+    if (req.method === 'GET' && ruta === '/confirmaciones') { sendJSON(res, 200, { pendientes: store.pendientes(), terminadas: store.terminadas(), sandbox: sandboxActivo() }); return true }
     if (req.method === 'POST' && ruta === '/confirmaciones/resolver') {
       if (!secretoApp()) { sendJSON(res, 403, { error: 'Solo la app puede resolver una confirmación.' }); return true }
-      const r = store.resolver(String(cuerpo.id ?? ''), cuerpo.decision)
-      sendJSON(res, r.ok ? 200 : r.status, r.ok ? r.confirmacion : { error: r.error })
+      // Botón Play: comentario, «Siempre este patrón» y «Córrelo tú» (cliente/tarjeta.ts).
+      const r = await resolverTarjeta(store, cuerpo, () => ({ motor: motorPty, cwd: process.env.ARBRAIN_HOME || PROJECT_ROOT, registrar: e => logger.info(e, 'córrelo tú') }))
+      sendJSON(res, r.ok ? 200 : r.status, r.ok ? { ...r.confirmacion, ...(r.regla ? { regla: r.regla } : {}) } : { error: r.error })
       return true
     }
     if (req.method === 'POST' && (ruta === '/confirmaciones/pedir' || ruta === '/confirmaciones/consumir') && (!computerUseDisponible() || (esEdicionCliente() && !computerUseEncendido()))) {
       // El único que pide es el MCP de manos. Sin computer use (Linux) o con el interruptor apagado, nadie fabrica
       // diálogos «Levy usando tu computadora» (un agente con el pase podía llenar la pantalla de pendientes falsos).
       sendJSON(res, 403, { error: computerUseDisponible() ? 'Computer use está apagado.' : 'Computer use no está disponible en este sistema.', code: computerUseDisponible() ? 'apagado' : 'no_disponible' })
+      return true
+    }
+    if (req.method === 'POST' && ruta === '/confirmaciones/encolar') {
+      // A3 (0.2.15): el proceso de manos dejó de esperar su pendiente; pasa a la cola de la persona («Mientras no
+      // estabas») en vez de vencer. Solo la propia pendiente de manos; con el pase basta (no aprueba nada).
+      const id = typeof cuerpo.id === 'string' && /^cf_[0-9a-f]{12}$/.test(cuerpo.id) ? cuerpo.id : null
+      const c = id ? store.get(id) : null
+      if (!c || c.origen !== 'manos') { sendJSON(res, 404, { error: 'No existe esa confirmación de manos.' }); return true }
+      sendJSON(res, 200, store.encolar(id!) ?? c)
       return true
     }
     if (req.method === 'POST' && (ruta === '/confirmaciones/pedir' || ruta === '/confirmaciones/consumir')) {
@@ -852,36 +897,52 @@ async function rutasCliente(req: IncomingMessage, res: ServerResponse, ruta: str
     sendJSON(res, 200, { acciones: b.ultimas(limite), pausa: estadoPausa() })
     return true
   }
-  // Modo de permisos (grupal 23 oct 2026): solo la persona, desde la app. Volver a «preguntar» (más estricto) no exige el
-  // secreto; aflojar sí (el agente nunca se da permisos a sí mismo).
-  // «Quitar también el freno» (23 oct 2026): `{ sinFreno: true, frase }` exige el secreto, el modo «Sin preguntar» y la
-  // frase exacta (validada aquí, no solo en la UI); `{ sinFreno: false }` lo devuelve con un clic, sin secreto. Cambiar a
-  // otro modo lo apaga solo. Cada activación y desactivación queda con fecha en «Lo que hizo Levy».
+  // Modo de permisos (grupal 23 oct 2026; Autónomo con consentimiento, 0.2.15, 29 oct 2026): solo la persona, desde la
+  // app. Volver a «preguntar» o retirar el consentimiento (más estricto) no exige el secreto; aflojar sí (el agente nunca
+  // se da permisos a sí mismo). «autonomo» exige además la aceptación del texto empaquetado (`acepto: { version, sha256 }`
+  // con la versión y la huella que la app recibió en el GET) o un consentimiento vigente ya guardado. Cada aceptación,
+  // retiro y cambio queda con fecha en `permisos.json` (historialModo, sin poda) y en «Lo que hizo Levy».
   if (ruta === '/permisos') {
-    const { cambiarModoPermisos, esModo, estadoPermisos, fijarSinFreno, FRASE_SIN_FRENO, MODOS, NOMBRE_MODO } = await import('./cliente/modo-permisos.js')
-    const respuesta = () => { const e = estadoPermisos(); return { modo: e.modo, modos: MODOS, sandbox: sandboxActivo(), sinFreno: e.sinFreno, sinFrenoDesde: e.sinFrenoDesde, frase: FRASE_SIN_FRENO } }
-    const anotarFreno = (activo: boolean, motivo: string) => bitacoraDelDaemon()?.anotar({
-      herramienta: 'Arbrain', decision: 'confirmado', motivo,
-      que: activo
-        ? `Freno quitado bajo tu responsabilidad (modo «${NOMBRE_MODO.libre}»): enviar, borrar y publicar ya no piden tu clic. Dinero, valores y secretos siguen bloqueados`
-        : 'Freno de vuelta: enviar, borrar y publicar vuelven a pedir tu clic',
-    })
+    const { cambiarModoPermisos, cerrarMigracion, esModo, estadoPermisos, guardarMisDatos, MODOS, NOMBRE_MODO, retirarConsentimiento } = await import('./cliente/modo-permisos.js')
+    const { textoAutonomia } = await import('./cliente/consentimiento-autonomia.js')
+    const { avisosPermisos } = await import('./cliente/avisos-permisos.js')
+    const respuesta = () => {
+      const e = estadoPermisos()
+      return { modo: e.modo, modos: MODOS, sandbox: sandboxActivo(), consentimiento: e.consentimiento, reaceptar: e.reaceptar, migracion: e.migracion, historialModo: e.historialModo.slice(-20), texto: textoAutonomia(), avisos: avisosPermisos(), misDatos: e.misDatos }
+    }
+    const anotar = (que: string, motivo?: string) => bitacoraDelDaemon()?.anotar({ herramienta: 'Arbrain', decision: 'confirmado', que, ...(motivo ? { motivo } : {}) })
     if (req.method === 'GET') { sendJSON(res, 200, respuesta()); return true }
-    if (req.method === 'POST' && typeof cuerpo.sinFreno === 'boolean') {
-      if (cuerpo.sinFreno && !secretoApp()) { sendJSON(res, 403, { error: 'Solo la persona, desde la app, puede quitar el freno.' }); return true }
-      const r = fijarSinFreno(cuerpo.sinFreno, { frase: cuerpo.frase })
-      if (!r.ok) { sendJSON(res, r.status, { error: r.error }); return true }
-      if (r.cambio) anotarFreno(r.estado.sinFreno, r.estado.sinFreno ? 'la persona escribió la frase de confirmación' : 'lo apagó la persona')
+    if (req.method === 'POST' && cuerpo.retirar === true) {
+      const antes = estadoPermisos()
+      const r = retirarConsentimiento({ via: cuerpo.via })
+      if (r.ok && r.cambio) anotar(`Consentimiento del modo «${NOMBRE_MODO.autonomo}» retirado (${antes.consentimiento ? `texto ${antes.consentimiento.version}` : 'sin texto guardado'}): Levy queda en «${NOMBRE_MODO.carpeta}»`)
+      sendJSON(res, r.ok ? 200 : r.status, r.ok ? respuesta() : { error: r.error })
+      return true
+    }
+    if (req.method === 'POST' && cuerpo.misDatos !== undefined) {
+      // A13: un destino «propio» deja pasar envíos sin tarjeta R6; solo la persona desde la app lo guarda, nunca un agente.
+      if (!secretoApp()) { sendJSON(res, 403, { error: 'Solo la persona, desde la app, puede guardar sus datos.' }); return true }
+      const r = guardarMisDatos(cuerpo.misDatos)
+      if (!r.ok) { sendJSON(res, 400, { error: r.error }); return true }
+      anotar(`Tus datos para mandarte mensajes: ${r.estado.misDatos.telefono ? 'teléfono guardado' : 'sin teléfono'}, ${r.estado.misDatos.correo ? 'correo guardado' : 'sin correo'}`)
+      sendJSON(res, 200, respuesta())
+      return true
+    }
+    if (req.method === 'POST' && cuerpo.decidirDespues === true) {
+      cerrarMigracion()
       sendJSON(res, 200, respuesta())
       return true
     }
     if (req.method === 'POST') {
-      if (!esModo(cuerpo.modo)) { sendJSON(res, 400, { error: 'modo: «preguntar», «carpeta» o «libre».' }); return true }
+      if (!esModo(cuerpo.modo)) { sendJSON(res, 400, { error: 'modo: «preguntar», «carpeta» o «autonomo».' }); return true }
       if (cuerpo.modo !== 'preguntar' && !secretoApp()) { sendJSON(res, 403, { error: 'Solo la persona, desde la app, puede cambiar los permisos de Levy.' }); return true }
-      const antes = estadoPermisos().modo
-      const { estado, frenoApagado } = cambiarModoPermisos(cuerpo.modo)
-      if (antes !== estado.modo) bitacoraDelDaemon()?.anotar({ herramienta: 'Arbrain', que: `Permisos de Levy: «${NOMBRE_MODO[antes]}» → «${NOMBRE_MODO[estado.modo]}»`, decision: 'confirmado' })
-      if (frenoApagado) anotarFreno(false, `se apagó solo: el modo cambió a «${NOMBRE_MODO[estado.modo]}»`)
+      const antes = estadoPermisos()
+      const acepto = cuerpo.acepto && typeof cuerpo.acepto === 'object' ? cuerpo.acepto as Record<string, unknown> : null
+      const r = cambiarModoPermisos(cuerpo.modo, { via: cuerpo.via, ...(acepto ? { acepto: { version: acepto.version, sha256: acepto.sha256, app: cuerpo.app, so: process.platform } } : {}) })
+      if (!r.ok) { sendJSON(res, r.status, { error: r.error, code: r.code, texto: textoAutonomia() }); return true }
+      const e = r.estado
+      if (acepto && e.consentimiento && e.modo === 'autonomo') anotar(`Modo «${NOMBRE_MODO.autonomo}» aceptado (texto ${e.consentimiento.version}, huella ${e.consentimiento.sha256.slice(0, 12)}…, Arbrain ${e.consentimiento.app || '?'}, ${e.consentimiento.so}, por ${e.consentimiento.via}): Levy actúa sin pedir clic salvo la red mínima (dinero, secretos, su gobierno, borrados masivos, envíos masivos y destinos no pedidos tras leer afuera)`)
+      else if (antes.modo !== e.modo) anotar(`Permisos de Levy: «${NOMBRE_MODO[antes.modo]}» → «${NOMBRE_MODO[e.modo]}»${typeof cuerpo.via === 'string' ? ` (desde ${cuerpo.via})` : ''}`)
       sendJSON(res, 200, respuesta())
       return true
     }
@@ -1146,6 +1207,24 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
         const r = await actividadSinPantalla(id, desde, typeof parsed.turno === 'number' ? Math.max(0, Math.floor(parsed.turno)) : 0)
         sendJSON(res, r ? 200 : 404, r ?? { error: 'Ese agente no corre sin pantalla.' }); return
       }
+      // Tablero de agentes (27 oct 2026): Detener y Responder desde el Taller, por la misma vía que usa Levy.
+      if (parsed.que === 'detener' || parsed.que === 'responder' || parsed.que === 'comentarios' || parsed.que === 'correr-plan' || parsed.que === 'descartar-plan') {
+        const { pedidoTablero, accionTablero } = await import('./cabina/acciones-tablero.js')
+        const pedido = pedidoTablero(parsed)
+        if ('error' in pedido) { sendJSON(res, 400, { error: pedido.error }); return }
+        const r = await accionTablero(pedido)
+        sendJSON(res, r.ok ? 200 : r.status, r.ok ? r : { error: r.error }); return
+      }
+      // Guardián de disco del VPS (29 oct 2026): el vigía de seguridad pide un subagente de limpieza al ≥ 90 %.
+      if (parsed.que === 'guardian-disco') {
+        const { pedidoGuardian, lanzarGuardian } = await import('./cabina/guardian-disco.js')
+        const pedido = pedidoGuardian(parsed)
+        if ('error' in pedido) { sendJSON(res, 400, { error: pedido.error }); return }
+        const r = await lanzarGuardian(pedido)
+        sendJSON(res, r.ok ? 200 : r.status, r.ok ? r : { error: r.error }); return
+      }
+      // Edición cliente (29 oct 2026): solo SUS subagentes del SDK y comandos de fondo (cabina/trabajos-cliente.ts).
+      if (parsed.que === 'trabajos' && esEdicionCliente()) { const { trabajosCliente } = await import('./cabina/trabajos-cliente.js'); sendJSON(res, 200, await trabajosCliente()); return }
       if (parsed.que === 'trabajos') { const { trabajos } = await import('./cabina/cuerpo.js'); sendJSON(res, 200, await trabajos(typeof parsed.lineas === 'number' ? Math.min(Math.max(parsed.lineas, 2), 30) : 6)); return }
       sendJSON(res, 400, { error: 'Vista desconocida.' })
     } catch (error) { sendJSON(res, 503, { error: error instanceof Error ? error.message : 'No se pudo leer la vista.' }) }
@@ -1324,6 +1403,21 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
   // pasar por /chat/stream (2 oct 2026). Por el stream el cambio se perdía en
   // silencio si había un turno en curso; este camino no depende de turnos.
   // Body: { session, account, ownerId, verifiedConversation, effort? | ultracode? }.
+  // La meta de Claude desde el chip del chat (27 oct 2026): pausar/reanudar/quitar sin teclear comandos. El freno lee
+  // este estado en vivo, así que pausar corta las vueltas aun con el turno en curso. Quitar pausa ya y el chat manda
+  // `/goal clear` al CLI cuando el turno termina (meta-claude.ts). La Next route ya verificó la conversación.
+  if ((req.method === 'POST' || req.method === 'GET') && reqPath === '/chat/meta') {
+    const fuente = req.method === 'GET' ? Object.fromEntries(reqUrl.searchParams) as Record<string, unknown> : parsed
+    const session = typeof fuente.session === 'string' ? fuente.session.trim() : ''
+    const owner = typeof fuente.ownerId === 'string' ? fuente.ownerId.trim() : ''
+    if (!session || !owner) { sendJSON(res, 400, { error: 'Falta la conversación.' }); return }
+    const clave = EstadoMetas.clave({ owner, account: typeof fuente.account === 'string' && fuente.account ? fuente.account : 'default', conversationId: session })
+    if (req.method === 'GET') { sendJSON(res, 200, { meta: estadoMetas.get(clave) }); return }
+    const accion = parsed.accion
+    if (accion !== 'pausar' && accion !== 'reanudar' && accion !== 'quitar') { sendJSON(res, 400, { error: 'accion debe ser pausar, reanudar o quitar.' }); return }
+    sendJSON(res, 200, { meta: estadoMetas.poner(clave, accion === 'reanudar' ? 'en_curso' : 'pausada') })
+    return
+  }
   if (req.method === 'POST' && reqPath === '/efforts') {
     const session = typeof parsed.session === 'string' ? parsed.session.trim() : ''
     const account = typeof parsed.account === 'string' && parsed.account ? parsed.account : 'default'
@@ -1507,18 +1601,46 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     // Edición cliente (v0.2.10): no hay voz-agentes. Con la llave de LemonFox del alumno, su voz; sin ella, 503 rápido y
     // la web lee con la mejor voz del sistema.
     if (esEdicionCliente()) {
+      // Desde el 29 oct, el lector (`marcas: true`) recibe también las marcas exactas de cada palabra si el alumno tiene
+      // su llave de Groq (cliente/marcas-groq.ts); `X-Marcas-Falta` dice por qué no vinieron.
       const { hablarLemonfox } = await import('./cliente/voz.js')
       const { llaveLemonfox } = await import('./cliente/cofre.js')
-      const r = await hablarLemonfox(text.slice(0, 5000), tempo, llaveLemonfox())
+      const leido = text.slice(0, 5000)
+      const r = await hablarLemonfox(leido, tempo, llaveLemonfox(), fetch, { marcas: parsed['marcas'] === true, llaveGroq: llaveVoz() })
       if (!r) { sendJSON(res, 503, { error: 'Sin voz de servidor: la app lee con la voz del sistema.', code: 'sin_voz_servidor' }); return }
       if (!r.ok) { sendJSON(res, r.status, { error: r.error, code: 'voz_proveedor' }); return }
-      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Tempo': String(r.tempo), 'X-Voice-Provider': 'lemonfox' })
+      const tabla = r.marcas ? JSON.stringify({ v: 1, n: leido.length, m: r.marcas }) : ''
+      res.writeHead(200, {
+        'Content-Type': r.tipo, 'Cache-Control': 'no-store', 'X-Tempo': String(r.tempo), 'X-Voice-Provider': 'lemonfox',
+        ...(tabla && tabla.length <= 8_000 ? { 'X-Marcas': tabla } : {}),
+        ...(r.sinMarcas ? { 'X-Marcas-Falta': r.sinMarcas } : {}),
+      })
       res.end(r.audio)
       return
     }
+    // Lector del chat (24 oct 2026): el sintetizador caliente arranca en ~0.2 s en vez de los ~1.2 s de un `say` nuevo.
+    // Desde el 29 oct trae las marcas exactas de cada palabra (X-Marcas, ver synthesizeLector). Si falla, voz-agentes
+    // como antes, sin marcas (X-Voice-Engine dice cuál sonó).
+    if (tempo != null && voice === 'levy' && Math.abs(speed - LECTOR_SPEED) < 0.01 && process.platform === 'darwin') {
+      try {
+        const leido = text.slice(0, 5000)
+        const { audio, tipo, tempo: aplicado, marcas } = await synthesizeLector(leido, tempo)
+        // Un tramo del lector (≤ 320 caracteres) da ~1 KB; un texto enorme se queda sin marcas antes que pasar el límite
+        // de cabeceras (16 KB) del proxy.
+        const tabla = JSON.stringify({ v: 1, n: leido.length, m: marcas })
+        res.writeHead(200, {
+          'Content-Type': tipo, 'Cache-Control': 'no-store', 'X-Tempo': String(aplicado), 'X-Voice-Engine': 'sayd',
+          ...(tabla.length <= 8_000 ? { 'X-Marcas': tabla } : {}),
+        })
+        res.end(audio)
+        return
+      } catch (err) {
+        logger.warn({ reason: String(err).slice(0, 200) }, 'lector: sayd falló, voz-agentes')
+      }
+    }
     try {
       const { audio, tempo: aplicado } = await synthesizeSpeech(text, voice, speed, tempo)
-      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Tempo': String(aplicado) })
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Tempo': String(aplicado), 'X-Voice-Engine': 'voz-agentes' })
       res.end(audio)
     } catch (err) {
       sendJSON(res, 502, { error: `TTS failed: ${String(err)}` })
@@ -1594,6 +1716,43 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     } catch (error) {
       if (error instanceof ForkRejected) sendJSON(res, error.status, { error: error.message })
       else sendJSON(res, 500, { error: error instanceof Error ? error.message : 'No se pudo bifurcar la conversación' })
+    }
+    return
+  }
+
+  // «Deshacer desde aquí» (27 oct 2026, chat-runtime/deshacer.ts): vista previa (dryRun) o restauración de los archivos
+  // a como estaban antes del turno, y «Rehacer» desde el respaldo que se tomó al deshacer. La web ya verificó dueño.
+  if (req.method === 'POST' && (req.url === '/chat/deshacer' || req.url === '/chat/rehacer')) {
+    const { ownerId, account, chatSessionId, turnId, respaldoId, dryRun } = parsed as Record<string, unknown>
+    if ([ownerId, account, chatSessionId].some(v => typeof v !== 'string' || !v)) { sendJSON(res, 400, { error: 'ownerId, account y chatSessionId son obligatorios' }); return }
+    const scope = { owner: ownerId as string, account: account as string, conversationId: chatSessionId as string }
+    const dirRespaldos = join(STORE_DIR, 'deshacer')
+    if (req.url === '/chat/rehacer') {
+      if (typeof respaldoId !== 'string') { sendJSON(res, 400, { error: 'respaldoId es obligatorio' }); return }
+      try { sendJSON(res, 200, rehacer(dirRespaldos, respaldoId, scope)) } catch (error) { sendJSON(res, 500, { ok: false, error: error instanceof Error ? error.message : 'No se pudo rehacer' }) }
+      return
+    }
+    if (typeof turnId !== 'string' || !turnId) { sendJSON(res, 400, { error: 'turnId es obligatorio' }); return }
+    const journal = getDurableChat().journal
+    try {
+      const vista = await deshacerDesde({
+        turno: id => journal.get(id),
+        ocupada: s => ['queued', 'dispatching', 'running', 'waiting', 'uncertain'].includes(journal.latest(s.owner, s.account, s.conversationId)?.status ?? ''),
+        vivo: (s, sesion) => claudeRuntimePool.rebobinador(s, sesion),
+        abrir: (sesion, acct) => {
+          const envRebobinar = entornoClaude(process.env, esEdicionCliente())
+          const dir = configDirForAccount(acct === 'default' ? undefined : acct)
+          if (dir) envRebobinar.CLAUDE_CONFIG_DIR = dir
+          else delete envRebobinar.CLAUDE_CONFIG_DIR
+          return abrirConSdk(sesion, { cwd: PROJECT_ROOT, env: envRebobinar })
+        },
+        dirRespaldos,
+      }, { ...scope, turnId }, { dryRun: dryRun !== false })
+      if (dryRun === false && vista.ok) logger.info({ turnId, archivos: vista.archivos.length, respaldoId: vista.respaldoId }, 'deshacer: archivos restaurados')
+      sendJSON(res, 200, vista)
+    } catch (error) {
+      logger.warn({ err: error, turnId }, 'deshacer: falló')
+      sendJSON(res, 500, { ok: false, archivos: [], inserciones: 0, borrados: 0, motivo: 'sdk', error: error instanceof Error ? error.message : 'No se pudo deshacer' })
     }
     return
   }
@@ -1899,7 +2058,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       '/mcp': () => buildRuntimeInventoryText('mcp', parsed.ownerId, chatSessionId, parsed.account),
       '/usage': buildUsageText,
     }
-    const localBuilder = localCommandBuilders[message] ?? (interceptsGoal(message, isCodexAccount(typeof parsed.account === 'string' ? parsed.account : undefined)) ? () => buildGoalCommand(message, parsed.ownerId, chatSessionId ?? undefined, parsed.account) : undefined)
+    const codexChat = isCodexAccount(typeof parsed.account === 'string' ? parsed.account : undefined)
+    // `/goal pausar|reanudar` en Claude (27 oct 2026): el CLI no los tiene; los resuelve el freno de Arbrain (meta-claude.ts).
+    const metaLocal = !codexChat ? comandoMetaLocal(message) : null
+    const localBuilder = localCommandBuilders[message]
+      ?? (interceptsGoal(message, codexChat) ? () => buildGoalCommand(message, parsed.ownerId, chatSessionId ?? undefined, parsed.account) : undefined)
+      ?? (metaLocal ? () => {
+        if (typeof parsed.ownerId !== 'string' || !chatSessionId) return GOAL_NO_THREAD
+        const clave = EstadoMetas.clave({ owner: parsed.ownerId, account: typeof parsed.account === 'string' ? parsed.account : 'default', conversationId: chatSessionId })
+        return textoComandoLocal(metaLocal, estadoMetas.poner(clave, metaLocal === 'pausar' ? 'pausada' : 'en_curso'))
+      } : undefined)
     if (localBuilder) {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -2805,10 +2973,36 @@ export function startMCServer(): void {
     // I8 y cohorte (contrato §6-§7): viven en la base del daemon. La UI se entera por /ops/stream además del sondeo.
     // M1: el daemon es la fuente del interruptor de computer use y de la voz (manos le pregunta por /manos/estado).
     marcarFuenteLocal()
+    // 0.2.15: y del modo de permisos que rige a las manos (Autónomo = solo la red mínima; la cita sale del chat).
+    registrarModoManos(() => modoPermisos())
+    // A13: y del teléfono y el correo que la persona guardó como suyos (mandarse algo a sí misma no frena).
+    registrarDatosPropios(() => datosPropios())
     // Seguridad del alumno (12 oct 2026): el registro de actividad no guarda llaves; el literal completo vive solo en la
     // tabla de confirmaciones (la persona tiene que verlo entero para aprobarlo).
-    iniciarConfirmaciones(getDb(), (tipo, c) => opsLogger.log(tipo === 'pendiente' ? 'confirmacion_pendiente' : 'confirmacion_resuelta', 'system', {
-      ...c, resumen: redactar(c.resumen), ...(c.detalle ? { detalle: redactar(c.detalle) } : {}), ...(c.literal ? { literal: redactar(c.literal) } : {}),
+    iniciarConfirmaciones(getDb(), (tipo, c) => {
+      opsLogger.log(tipo === 'resuelta' ? 'confirmacion_resuelta' : 'confirmacion_pendiente', 'system', {
+        ...c, resumen: redactar(c.resumen), ...(c.detalle ? { detalle: redactar(c.detalle) } : {}), ...(c.literal ? { literal: redactar(c.literal) } : {}),
+      })
+      // A6 (0.2.15): una pendiente nueva avisa con una notificación del sistema (llega aunque Arbrain esté tapada).
+      if (tipo === 'pendiente') {
+        const r = avisarSistema(c.id, 'Levy espera tu clic', `${(c.frase || c.resumen).replace(/\s+/g, ' ').slice(0, 160)}. Si no decides, queda en tu cola.`)
+        if (r === 'enviado') logger.info({ confirmacion: c.id }, 'pendiente: aviso del sistema')
+      }
+      // Cola de aprobaciones (ronda 2): lo que entra a la cola avisa al teléfono si la instalación tiene avisos.
+      if (tipo === 'cola') {
+        // La app local de la persona (su origen), con el token del daemon: el mismo camino que la campana.
+        void avisarTelefono(c, { token: MC_TOKEN, url: ALLOWED_ORIGIN })
+          .then(r => { if (r !== 'repetido') logger.info({ confirmacion: c.id, resultado: r }, 'cola: aviso al teléfono') })
+      }
+    }).alRetomar(retomarEnConversacion({
+      // Al decidir algo de la cola, el agente se entera en SU conversación: aviso que vence ya (mismo camino que un
+      // despertador; el pulso de 2 s lo dispara y retoma la sesión).
+      avisar: (scope, texto) => {
+        if (!despertadores) throw new Error('despertadores sin iniciar')
+        despertadores.avisar(scope, texto, 'confirmacion')
+      },
+      marcarContaminada,
+      registrar: e => logger.info(e, 'cola de aprobaciones'),
     }))
     iniciarBitacora(getDb())
     // «Pausar todo»: además de abortar los turnos vivos, cierra las sesiones del pool (nada sigue en segundo plano).

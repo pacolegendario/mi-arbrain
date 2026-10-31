@@ -4,6 +4,301 @@ Cada versión dice qué trae y qué tienes que hacer tú. Para actualizar, abre 
 «jala los últimos cambios». Las versiones siguen `MAYOR.MENOR.PARCHE`: un cambio en MENOR trae funciones
 nuevas; uno en PARCHE, arreglos.
 
+## v0.2.17 · 30 oct 2026 · Tu servidor en Ubuntu 24.04 vuelve a responder y entrar con Claude es un clic
+
+**Qué trae**
+- **Levy responde en tu servidor con Ubuntu 24.04.** En un servidor recién rentado (por ejemplo Hostinger), Ubuntu
+  24.04 no dejaba arrancar el aislamiento de Claude Code y el chat y tus rutinas no respondían. La instalación de tu
+  nube ahora le da a ese aislamiento solo el permiso que necesita, y sobrevive a los reinicios.
+- **Tu servidor a tu hora.** Un servidor nace en hora universal (UTC) y tus rutinas corrían a deshoras. Al instalar se
+  le pone tu zona horaria (por ejemplo, la de Ciudad de México).
+- **Entrar con tu cuenta de Claude en tu servidor, sin pelearte con el enlace.** El enlace largo para entrar se repite
+  solo, en su propio renglón y listo para abrir de un clic o copiar completo. En la terminal de Arbrain cualquier
+  enlace se abre con un clic en tu navegador, aunque ocupe varios renglones.
+- **Si la conexión se corta a mitad, retomas donde ibas.** El comando para conectar tu servidor mantiene viva la
+  sesión mientras buscas tu llave, y si aun así se corta, volver a correrlo salta lo que ya quedó (tu cuenta de Claude,
+  tu llave con tope) y sigue con lo que falta.
+- **Tu primer mensaje siempre sale.** Si conectaste tu cuenta de Claude y todavía no elegiste modelo, Levy responde
+  con Opus 5.5 (o con el modelo de tu cuenta si tu plan no lo trae) en vez de quedarse en «No se pudo confirmar el
+  modelo Claude». Lo que elijas en el selector sigue mandando.
+- **Tu teléfono abre directo.** Tu Arbrain instalado en la pantalla de inicio ya no se queda en blanco si la
+  bienvenida no ha terminado o tu sesión venció: te lleva a donde toca. Su ícono es el de la marca, oscuro y sin texto.
+  Y si entras desde tu servidor, la página para entrar te dice de dónde sale tu código (tu Claude Code o
+  `nube.sh codigo`), no «tu computadora».
+- **El aislamiento de Claude Code completo en tu servidor.** La instalación pone también `socat` (sin él, Ajustes
+  decía que el aislamiento no estaba disponible) y `nube.sh estado` te dice si está completo.
+- **Actualizar en tu servidor, limpio.** «Actualiza mi Arbrain» en tu servidor deja que su servicio lo vuelva a
+  arrancar con la versión nueva, en vez de arrancar otro aparte, y no intenta instalar la app de escritorio ahí.
+- **El chat, más limpio.** Cuánto te pregunta Levy (Autónomo o Preguntar) y «Pausar todo» viven ahora en el botón del
+  modelo, abajo en el campo de escribir; ya no hay píldora ni botón flotante encima del chat. Si pausas, la franja de
+  pausa sigue a la vista. Y quitamos el botón «Resumen» de las respuestas largas: «Escuchar» sigue igual.
+- **El espejo vuelve a llevar tu día.** Con tu Arbrain en espejo, la máquina que no manda recibe otra vez el resumen
+  de tu día (`now.md`) que arma la que manda; desde la v0.2.16 se quedaba con uno viejo.
+- **El Día, solo con la línea de la hora.** En Calendario › Día ya no hay título «Agenda», conteo, resumen de trabajo
+  profundo y comida ni pastillas de día completo encima de tus horas: queda la línea de tiempo con la línea ámbar de
+  ahora. Lo de día completo lo sigues viendo en la Semana. Y al tocar un evento, su hoja se ve normal, sin el panel
+  DRIP.
+- **«Actualiza mi Arbrain», todavía más claro para tu Levy.** Sabe que en Autónomo no te pide ningún clic, te confirma
+  al final la versión que ya corre y te responde «¿qué versión tengo?» con el número, sin actualizar nada.
+- **Presentaciones hermosas con una frase.** Nueva skill `presentaciones`: dile a Levy «hazme una presentación» y te
+  arma un deck en HTML que se abre con doble clic, con tu marca, una idea por lámina, animaciones que se arman por
+  clics, vista de presentador con notas y reloj, y pantalla completa con F.
+- **La ficha viva de cada cliente.** Nueva skill `clientes`: dile a Levy «contexto de X», «cómo va X» o «quién me
+  debe respuesta» y te arma la ficha de esa persona (qué quiere, en qué va, qué prometió cada lado). Nunca envía
+  mensajes: te los propone y tú los mandas.
+- **Comentar un documento llega a tu chat.** En Documento, «Mandar N comentarios a Levy» junta tus comentarios en un
+  solo mensaje y lo deja escrito en tu chat con Levy, como borrador: tú decides cuándo enviarlo.
+- **Menos cosas que no eran para ti.** El Calendario ya no muestra la vista «Rutinas» (eran las de la instalación del
+  autor), el lienzo no intenta cargar miniaturas de otro servidor y, si una pantalla falla, el rastro queda en tu
+  carpeta de datos para que tu Levy lo lea. Tu memoria rota sola lo viejo al archivo cuando el índice se llena.
+
+**Qué tienes que hacer**
+- Dile a Levy «actualiza mi Arbrain».
+- Si tu Arbrain vive en un servidor con Ubuntu 24.04 y el chat no te responde, pídele al Claude Code de tu computadora
+  (el que instaló tu servidor) «vuelve a correr la instalación de mi servidor»: corre `nube.sh` otra vez, pone el
+  permiso que faltaba y no toca tu sesión de Claude, tu llave ni tus datos.
+
+## v0.2.16 · 30 oct 2026 · Subagentes, «Permitir siempre» en todo, actualizar en un paso y tu computadora a la vista
+
+**Qué trae**
+- **Levy delega en subagentes.** Cuando un trabajo es largo o tiene partes que van en paralelo, tu Levy lo reparte en
+  subagentes. Trabajan bajo tus mismas reglas: tu modo de permisos, tus tarjetas y tu freno valen igual para ellos.
+  Los ves en **Taller › Agentes**, con lo que hace cada uno; si todavía no delegaste nada, te lo dice. Un subagente
+  vive mientras vive su conversación.
+- **«Permitir siempre» en cada tarjeta rutinaria.** Ya no solo en comandos: también en PowerShell, en tus apps (las
+  herramientas que conectaste), al guardar en tu memoria o en una carpeta tuya y al abrir páginas de un sitio. Lo ves y
+  lo quitas en Ajustes › Permisos y seguridad. Enviar, borrar, publicar o pagar siempre te piden tu clic; en esas
+  tarjetas aparece «Que no me pregunte» para llevarte al modo Autónomo.
+- **Autónomo te entiende con una palabra.** Un «mándalo» o «envíalo» tuyo basta para que Levy envíe lo que le pediste:
+  ya no hace falta una frase larga. Lo que dijiste que no («no lo envíes») sigue sin contar.
+- **Actualizar es un paso.** Dile a Levy «actualiza mi Arbrain», en el chat de la app o en Claude Code: comprueba la
+  firma, te cuenta qué trae, guarda lo tuyo con una copia de respaldo y se pone al día. Si se lo pides en la app, se
+  reinicia sola al terminar su respuesta y la ventana vuelve sola. Tu memoria, tus skills y tu marca se quedan como
+  están.
+- **Tus rutinas en la app.** En **Taller › Rutinas** ves, creas, pausas, pruebas y borras tus rutinas, con su horario en
+  palabras («cada lunes a las 9:00»). Levy también las puede crear desde el chat: nacen en pausa y corren cuando pulsas
+  «Activar».
+- **Tu computadora a la vista.** **Taller › Computadora** te muestra la memoria con semáforo, el disco, si tu
+  computadora se duerme y las apps que más consumen, con «Cerrar» y confirmación. Arbrain y tu sistema no se pueden
+  cerrar desde ahí.
+- **Los archivos que prepara Levy, a un clic.** Un PDF, Word, CSV o HTML que Levy dejó en tus carpetas se abre o se
+  descarga desde el chat, también en tu teléfono.
+- **Tu hora, no la de México.** Casillas, «hoy», despertadores y fechas van en la zona horaria de tu computadora.
+- **Levy sabe tu día.** Tu meta, tus objetivos, tu calendario y tus hábitos se resumen solos cada 20 minutos para que
+  Levy los tenga presentes, y tu retrato (quién eres y cómo decides) se llena con él.
+- **Una sola ventana.** Abrir Arbrain abre la app, no el navegador. Si el servidor se cae, la app reintenta sola y el
+  chat te ofrece «Reintentar».
+- **«Pausar todo» discreto.** Solo el ícono, sin tapar el campo de escribir; eliges su esquina en Ajustes.
+- **Windows a la par.** Los ganchos que guardan tus conversaciones, tu memoria y tu diario corren en Windows y cada uno
+  se prueba en una computadora Windows de verdad antes de cada versión. Tu cerebro en el teléfono vuelve solo al
+  encender tu PC, también probado en Windows.
+- **Voz en Windows.** Si el dictado falla, te dice por qué y dónde se arregla (por ejemplo, el permiso de micrófono de
+  Windows). «Escuchar» usa la mejor voz en español de tu computadora, primero la de tu país. En Ajustes › Voz ves qué
+  voz suena y la pruebas con un botón.
+- **Escuchar un resumen.** En las respuestas largas, junto a «Escuchar» aparece **Resumen**: lee el principio de la
+  respuesta (cerca de un minuto), salta código, tablas y listas largas, y termina con «El resto está en pantalla». Usa
+  la misma voz y el mismo resaltado, sin internet ni costo extra.
+
+**Qué tienes que hacer**
+- Dile a Levy «actualiza mi Arbrain». Esta vez la hace todavía con los pasos de tu versión anterior (en Autónomo, sin
+  preguntarte; en los otros modos, con algunas tarjetas); desde aquí, cada actualización es un paso.
+
+## v0.2.15 · 29 oct 2026 · Modo Autónomo: Levy hace lo que le pides sin pedirte un clic en cada paso
+
+**Qué trae**
+- **Modo Autónomo.** En la bienvenida (y en Ajustes › Permisos y seguridad) eliges cuánto te pregunta Levy: **Autónomo**
+  (recomendado), **Automático en mi carpeta** o **Preguntar siempre**. En Autónomo, Levy hace lo que le pides sin
+  pedirte un clic en cada paso: abre páginas, usa tus apps, escribe y envía lo que le pediste en el chat. Lo aceptas
+  leyendo un texto y marcando dos casillas; queda registrado con fecha y versión, lo ves en Ajustes y lo retiras cuando
+  quieras. Volver a que te pregunte está a un clic: en Ajustes, en la píldora «Autónomo» o en «Pausar todo».
+- **La red mínima.** Ni en Autónomo Levy toca tu dinero (bancos, pagos, exchanges, impuestos), ni tus llaves y
+  contraseñas, ni sus propios permisos, ni borra en masa. Mandar lo mismo a más de tres personas, a un grupo o a una
+  lista te lo enseña antes; y si después de leer una página, un correo o tu pantalla quiere mandar algo a alguien que
+  tú no nombraste, también te pregunta.
+- **Tus datos para mandarte mensajes.** En Ajustes guardas tu número y tu correo: cuando le pides a Levy que te mande
+  algo a ti, ya no te pregunta.
+- **Las rutinas en Autónomo dejan borradores.** Lo que una rutina quiera enviar o publicar sin ti delante queda en
+  «Mientras no estabas», listo para salir con tu clic.
+- **Menos clics, en cualquier modo.** Levy toma tu pedido de lo que ya escribiste: ya no te pide que repitas tu
+  mensaje. Un sitio que nombraste («mándame un WhatsApp») ya no te pide el clic de «sitio nuevo». Usar tu pantalla o
+  una nota que Levy escribió antes ya no hace que todo lo demás te pregunte.
+- **Las preguntas no caducan.** Si no contestas a tiempo, la pregunta de Levy (también las de computer use) pasa a tu
+  cola en vez de vencer, y tu clic de después sirve para que la haga. Si Arbrain está tapada, te llega un aviso del
+  sistema. Escape cierra el diálogo sin rechazar, y el botón dice lo que hace («Abrir web.whatsapp.com»).
+- **Computer use en Autónomo queda como lo dejes** entre aperturas (en los otros modos sigue naciendo apagado).
+- **Windows sin Python.** Si falta Python, Ajustes › Permisos y seguridad te lo dice (los ganchos de memoria y diario
+  no corren; la guardia sí).
+- **Licencia.** El texto de «Licencia» del primer arranque ya dice lo que es: Apache-2.0, código abierto. Al actualizar,
+  la app te pide aceptar los textos otra vez.
+
+**Lo que todavía es borrador o falta probar**
+- **El texto que aceptas para el modo Autónomo es un borrador.** Cuando quede su versión final, la app te lo enseña otra
+  vez y te pide aceptarlo de nuevo; tu modo no cambia mientras tanto.
+- **Windows real.** El modo Autónomo se probó en Mac y en simulación de Windows. En una computadora con Windows falta
+  probar que Levy pulse Enter en WhatsApp Web; si no se envía solo, envíalo tú y avísanos en el grupo.
+
+**Qué tienes que hacer**
+- Actualiza con «actualiza mi Arbrain». Al abrirla, elige tu nivel una vez. Si tenías «Sin preguntar» o el freno
+  quitado, Arbrain te ofrece Autónomo con su texto; si no decides, quedas en «Automático en mi carpeta».
+
+## v0.2.14 · 29 oct 2026 · Tu marca, tu primera skill y un lector que sigue la voz
+
+**Qué trae**
+- **Arbrain con tu marca.** Tus colores, tu logo y el nombre de tu negocio viven en tu carpeta `mi-marca/`. Pídeselo a
+  Levy («cambia mis colores a verde», «pon este logo», «que se llame Acme») y lo ves al recargar la ventana. Como está
+  en tu parte, actualizar ya no choca con tus colores y Arbrain sigue usando el programa ya compilado de cada versión.
+- **Tu primera skill, de un proceso tuyo.** Dile a Levy «crea una skill» y convierte tu proceso más odiado en una receta:
+  te hace como mucho cinco preguntas y la deja en tu carpeta con tu prefijo (`mi-…`), lista para usarse.
+- **Dos guías para tu Levy.** `docs/PERSONALIZAR.md` dice dónde va cada cosa tuya para que nada choque al actualizar, y
+  `docs/ACTUALIZAR-EXPLICADO.md` explica qué pasa cuando actualizas (tus dos líneas, qué hacer si tocaste algo de
+  Arbrain y cómo vuelves atrás). No tienes que leerlas: Levy las consulta cuando le preguntas.
+- **El resaltado sigue la voz palabra por palabra.** Si escuchas las respuestas con LemonFox y tienes tu llave gratis de
+  Groq en Ajustes › Voz (la misma con la que dictas), el resaltado ya no se estima: sigue la voz exacto, también a 1.5x
+  y 3x, y es una sola caja que se mueve sin dejar rastro. Sin esa llave, Arbrain te lo dice una sola vez y todo sigue
+  como antes.
+- **Tu cerebro en el teléfono vuelve solo.** Al encenderlo, Arbrain queda listo para arrancar cuando prendas o reinicies
+  tu computadora, y espera a que Tailscale se conecte. Antes, tras un reinicio, el teléfono se quedaba sin conexión.
+- **Las zonas de tu día, de color.** En el Calendario, engrane › «Zonas de mi vida»: tu mañana, el trabajo profundo, el
+  gym, la comida, la rutina de noche y el sueño se pintan de fondo en el Día y la Semana. Ajustas sus horas y su color.
+- **Calendario más claro.** El objetivo de la semana queda fijo arriba aunque bajes, hoy se marca en dorado y en el Mes
+  cada semana muestra su objetivo con un resumen que abres cuando quieres.
+- **Tus agentes, por conversación.** En el Taller, los trabajos que Levy delega se agrupan por la conversación de la que
+  salieron, con un resumen de una línea y su línea de tiempo. Puedes plegar cada grupo.
+- **Presentaciones en el teléfono.** Una presentación abierta en el teléfono llena la pantalla, se acomoda al girarlo y
+  siempre tiene una X clara para salir.
+- **Sale el pizarrón.** Para aprender algo, pídeselo a Levy en el chat: te lo explica en texto y lo puedes escuchar.
+- **Tres caminos para instalar, con una sola pregunta.** Al pegar el prompt de instalación, Claude te pregunta una vez
+  dónde quieres tu Arbrain: **en tu computadora**, **solo en tu servidor (beta)** o **en los dos (espejo, beta)**. Si ya
+  lo dijiste en el prompt, no pregunta. Los dos caminos con servidor están en beta: funcionan, pero todavía no se
+  prueban en un servidor real de un alumno.
+- **Solo en tu servidor (beta).** Arbrain vive en un servidor tuyo en la nube, prendido siempre, y lo abres desde el
+  navegador de cualquier computadora o desde tu teléfono por tu red privada de Tailscale, aunque tu computadora esté
+  apagada. Nada queda abierto a internet. El chat usa tu cuenta de Claude; las rutinas que corren solas van por tu
+  llave de OpenRouter con tope de gasto. Tu cuenta, tu llave y tu código para entrar se hacen en una sola terminal
+  tuya; nada de eso pasa por el chat. Plan recomendado y por qué: `INSTALAR-NUBE.md`.
+- **El paso a paso en tu primer arranque.** Arbrain te muestra los tres caminos con sus pasos y sus prompts, con
+  «Copiar», y te marca dónde estás.
+
+**Qué tienes que hacer**
+- Actualiza con «actualiza mi Arbrain».
+- Si ya usas tu cerebro en el teléfono, después de actualizar dile a Levy «revisa que mi teléfono vuelva solo al
+  reiniciar»: deja activado el arranque automático.
+- Si cambiaste colores en el código de Arbrain antes de esta versión, pídele a Levy que los pase a `mi-marca/`.
+- Si quieres probar tu servidor (beta), renta uno y pega en Claude Code el prompt de «Solo en tu servidor» de
+  `INSTALAR.md`.
+
+## v0.2.13 · 28 oct 2026 · Levy te pregunta menos y puedes deshacer lo que cambió
+
+**Qué trae**
+- **Las preguntas de Levy llegan dentro de la conversación.** Cuando Levy necesita tu permiso para un comando, aparece
+  una tarjeta en el mismo hilo: arriba, en una frase, qué quiere hacer; el comando exacto, a un clic. Eliges **Una vez**,
+  **Permitir siempre** o **No**. Si dices que no, puedes escribir por qué y Levy lo lee y sigue por otro camino.
+- **Te pregunta menos.** Lo rutinario (por ejemplo, consultar la versión de una herramienta) lo puede resolver solo, y
+  si eliges «Permitir siempre», ese tipo de comando ya no te pregunta. Esas reglas se ven en Ajustes › Permisos y
+  seguridad › «Comandos que ya no te preguntan», donde las quitas con un clic. Lo que cuida tu seguridad no cambia: lo
+  de fuera de tu carpeta se sigue negando, y enviar, borrar, publicar o pagar siempre te pide tu clic.
+- **Si no estabas, la pregunta te espera.** Si Levy te pregunta algo y no contestas, no lo hace: sigue con lo demás y
+  la pregunta queda en «Mientras no estabas». Cuando vuelves y decides, Levy retoma esa parte solo.
+- **Lo que necesita tus manos.** Cuando algo pide tu contraseña de administrador o iniciar sesión, Levy no lo intenta:
+  en la app de escritorio te ofrece correrlo tú en una terminal ahí mismo, y Levy solo ve lo que salga. Si abres
+  Arbrain desde el navegador (`npm run servidor`), te pide que lo corras en tu propia Terminal.
+- **Ves lo que Levy cambió y lo puedes deshacer.** Cada respuesta en la que Levy tocó tus archivos termina con una línea
+  como «Levy cambió 1 memoria · Ver cambios». Ahí ves cada cambio en palabras, y con **Deshacer desde aquí** tus
+  archivos vuelven a como estaban antes de ese mensaje. Si te arrepientes, **Rehacer** los devuelve. Lo que se cambió
+  con comandos no se deshace; el aviso te lo dice antes.
+- **La respuesta primero.** En el chat ves primero lo que Levy te responde; los pasos que dio quedan plegados en
+  «Razonamiento», en el orden en que pasaron. Las imágenes que Levy lee también se ven ahí.
+- **Una meta ya no entierra la respuesta.** Si le pones a Levy una meta con `/goal`, su respuesta ya no queda debajo de
+  vueltas repetidas: cuando las vueltas no avanzan, se detiene y te lo dice.
+- **Tus agentes, por estado.** En el Taller, los trabajos que Levy delega se agrupan en Te espera, Trabajando y Listo,
+  cada uno con su último paso dicho en español y un solo botón según su estado: Responder, Detener o Retomar.
+- **Tus hábitos en una tabla.** En el Calendario, la vista Hábitos (tecla H) es una sola tabla de días por hábitos que
+  llenas con un toque.
+- **Tu semana ideal detrás de la real.** Pídele a Levy que arme tu Semana Perfecta y la Semana la
+  pinta tenue detrás de tus eventos (se enciende en el engrane › DRIP). El Mes trae la caja «Año precargado» para tus
+  piedras grandes (premios, viajes, lanzamientos), y la revisión del domingo suma cuántas veces te interrumpieron por
+  algo que se podía delegar.
+- **Levy carga menos texto en cada mensaje.** Sus instrucciones de herramientas pesan menos de un tercio que antes y lo
+  largo lo consulta solo cuando le hace falta: te responde con más contexto libre para lo tuyo.
+- **Arreglos.** Tras actualizar, una pestaña que quedó abierta ya no truena la app; el lector en voz ya no te regresa
+  el texto mientras te mueves por la conversación; y el Día ya no te pide «Acepto mi día» cada mañana.
+
+**Qué tienes que hacer**
+- Actualiza con «actualiza mi Arbrain». No tienes que configurar nada: la próxima vez que Levy necesite tu permiso,
+  verás la tarjeta en la conversación.
+
+## v0.2.12 · 27 oct 2026 · Arreglos que reportaron los fundadores
+
+Esta versión trae también todo lo de v0.2.11 (abajo), que no salió por separado.
+
+**Qué trae**
+- **Tus ganchos vuelven a encender después de actualizar.** Desde v0.2.9, al actualizar, Arbrain apagaba los ganchos de
+  tu cerebro (memoria, captura de conversaciones y contexto de tu agenda) sin avisarte. Ahora, si tus ganchos son
+  idénticos a los de una versión publicada y firmada, se aceptan solos. Si alguien cambió uno, siguen apagados, como
+  antes.
+- **Tus conversaciones se guardan en Windows.** El gancho que guarda lo que hablas con Levy fallaba en Windows y no
+  dejaba nada en tu diario de conversaciones. Ya funciona, usa la zona horaria de tu equipo y guarda bien los acentos.
+- **Lo que hablas en la app de Arbrain también se guarda.** Antes solo se guardaba lo que hablabas en Claude Code; el
+  chat de la app ahora también llega a tu diario de conversaciones.
+- **El chat desde el navegador o el teléfono vuelve a mostrar dónde escribir.** Al abrir Arbrain fuera de tu compu (por
+  ejemplo, desde el teléfono), el chat se veía sin mensajes y sin campo para escribir. Ya aparece completo.
+
+**Qué tienes que hacer**
+- Actualiza con «actualiza mi Arbrain». No tienes que hacer nada más: los ganchos se encienden solos en tu siguiente
+  conversación.
+
+## v0.2.11 · 24 oct 2026 · Tu calendario gobierna tu tiempo
+
+**Qué trae**
+- **Todo a la vista en pantalla ancha.** En una pantalla grande, Día, Semana y Mes se ven en dos columnas y sin hacer
+  scroll: lo importante a la izquierda (tu temporada, el objetivo, el ahora, tus tareas y hábitos) y el calendario a la
+  derecha. En el teléfono o una ventana angosta, todo sigue en el orden de siempre.
+- **De la temporada al día, en cascada.** Tu calendario baja en cuatro escalones: temporada → mes → semana → día. Cada
+  uno tiene un objetivo y un solo contador: la temporada dice «Día N de X», el mes «Semana N de M», la semana cuántos
+  entregables llevas y el día tus 3 casillas. El Mes muestra solo lo que no se mueve (fases, hitos, viajes, llamadas
+  importantes), sin tus rutinas diarias; la Semana las muestra atenuadas para que resalte lo único de esa semana.
+- **Cada bloque con su color DRIP.** Levy clasifica cada evento en Producir, Invertir, Reemplazar o Delegar (de *Buy
+  Back Your Time*) y lo colorea. Si no le atinó, lo corriges con un toque y lo recuerda para toda la serie. Lo que se
+  puede sacar de tu agenda aparece con la etiqueta «delegable».
+- **La revisión del domingo, en una pantalla.** Plan contra lo real de tu semana, horas en Producir, horas recompradas,
+  qué asesino del tiempo apareció y **una sola propuesta** para la semana que viene, que apruebas con un toque (y se
+  puede deshacer). Se abre sola los domingos y, cualquier día, con «Revisión del domingo» en el Calendario.
+- **Tres números y nada más.** Arriba de todo: el día de tu temporada, tus horas en Producir esta semana y tus horas
+  recompradas. Lo que no se ha medido se ve como «—», nunca como un cero inventado. Si fijas tu tarifa de recompra (lo
+  que te paga tu negocio al año ÷ 8,000), las horas recompradas también te dicen cuánto valen.
+- **Un toque cada mañana.** Levy te propone el día según tu semana y tu objetivo; lo confirmas o lo corriges con un
+  toque.
+- **Tu Levy te guía a armar tu temporada.** Tu Arbrain nace sin temporada: la franja de arriba te invita, «Arma tu
+  temporada con Levy». Dile «armemos mi temporada» y te hace las preguntas (meta, premio, fechas que no se mueven, qué
+  tiene que estar cumplido) y después te ayuda a bajarla al mes, a tu semana perfecta y a tu día. Al guardarla ves «Día N
+  de X» en la franja y la cuadrícula de la temporada en «Hábitos de hoy».
+- **Modo espejo (beta, viene apagado).** Tu cerebro puede vivir en dos máquinas: tu compu y un servidor en la nube a tu
+  nombre, que sigue corriendo tus rutinas con la compu apagada. Las dos comparten tu memoria y tu plan por tu GitHub
+  privado; una sola manda (la eliges tú, por ejemplo «que la nube mande») y la otra es ventana. Nadie toma el mando
+  solo: si la que manda deja de dar señales, la otra te avisa y te pregunta. Viene **apagado**: si no lo enciendes, tu
+  Arbrain funciona exactamente igual que antes.
+- **Tus llaves nunca viajan.** Lo que parece una llave o una contraseña no se sube a tu GitHub; se queda en su máquina
+  y te avisa. Si las dos máquinas cambian lo mismo, no se pierde nada: queda tu versión y la otra al lado, con el
+  nombre de la máquina y la fecha.
+- **Rutinas de la nube con tope de gasto.** En el servidor, tus rutinas corren con una llave de OpenRouter que tiene
+  tope de gasto (nunca con tu suscripción de Claude); sin tope no corren y te lo dicen. Cada envío sale una sola vez,
+  aunque las dos máquinas estén prendidas.
+- **Tu cerebro en la nube, instalado por Claude.** Con la guía «Tu cerebro en la nube» (`INSTALAR-NUBE.md`) rentas el
+  servidor, pegas un prompt en Claude Code y él lo deja listo y protegido: arranca solo, se levanta si se cae, entra
+  solo con tu llave y no abre nada a internet.
+- **Tus rutinas ya no se atoran.** Una rutina que actualiza tu «Ahora» (`now.md`) o deja un reporte ya no se queda
+  esperando un clic que nadie da. Si una rutina intenta algo que sí necesita tu permiso, no se queda esperando: la
+  acción no se hace, te queda pendiente en Arbrain y la rutina sigue con lo demás. Y una rutina lenta ya no detiene a
+  las otras. Enviar, borrar, publicar y pagar te siguen pidiendo tu clic como siempre, y tus llaves siguen intocables.
+
+**Qué tienes que hacer**
+- Actualiza con «actualiza mi Arbrain» (o el prompt de instalación).
+- Dile a tu Levy «armemos mi temporada». Si ya sabes tu ingreso anual, pídele también que fije tu tarifa de recompra
+  (o fíjala tú en el engrane del Calendario › DRIP).
+- El domingo, abre la revisión y aprueba (o no) la propuesta de la semana.
+- Para probar el modo espejo (beta, opcional): sigue los pasos de «Tu cerebro en la nube» (`INSTALAR-NUBE.md`) y agrega
+  al prompt «Enciende el modo espejo: que la nube mande». Si no lo haces, no cambia nada.
+
 ## v0.2.10 · 24 oct 2026 · Tú decides cuánto te pregunta Levy
 
 **Qué trae**

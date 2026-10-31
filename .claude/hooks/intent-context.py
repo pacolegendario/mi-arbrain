@@ -44,10 +44,14 @@ ROUTES = [
      ['.claude/skills/canvas/SKILL.md']),
     ('Imágenes', ['genera una imagen', 'hazme una imagen', 'ilustracion', 'miniatura'],
      ['.claude/skills/image-generation/SKILL.md']),
+    ('Presentaciones', ['presentacion', 'un deck', 'diapositivas', 'slides', 'mi pitch', 'laminas para mi clase'],
+     ['.claude/skills/presentaciones/SKILL.md']),
     ('Leer un libro o curso', ['lee este libro', 'lee este pdf', 'internaliza', 'este curso'],
      ['.claude/skills/libro-os/SKILL.md']),
     ('Meta ambiciosa a plan', ['compila esta meta', 'goal', 'spec verificable', 'convierte esto en un plan'],
      ['.claude/skills/goal-compiler/SKILL.md']),
+    ('Crear una skill', ['crea una skill', 'hazme una skill', 'nueva skill', 'convierte esto en una skill', 'documenta este proceso', 'guarda como lo hicimos', 'ya lo hicimos dos veces', 'mi proceso mas odiado', 'skill creator'],
+     ['.claude/skills/skill-creator/SKILL.md']),
     ('Mejorar una skill', ['mejora el skill', 'mejora la skill', 'autoresearch', 'corre evals'],
      ['.claude/skills/autoresearch/SKILL.md']),
     ('Sistema viable', ['sistema viable', 'stafford beer', 'vsm', 'mi negocio como sistema'],
@@ -106,7 +110,7 @@ def find(query, root=ROOT):
             continue
         score = len(tokens & set(norm(p.parent.name + ' ' + header).split()))
         if score:
-            found.append((score, str(p.relative_to(root))))
+            found.append((score, p.relative_to(root).as_posix()))  # Windows: rutas con «/» como en el resto
     for filename in ['MEMORY.md', 'MEMORY-indice.md', 'MEMORY-archivo.md']:
         p = root / '.claude/memory' / filename
         try:

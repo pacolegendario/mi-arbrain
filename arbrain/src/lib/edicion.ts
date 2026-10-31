@@ -62,6 +62,14 @@ export function esEdicionCliente(env: Record<string, string | undefined> = proce
   return (env.ARBRAIN_EDICION ?? '').trim().toLowerCase() === 'cliente'
 }
 
+/**
+ * Cuando el daemon no responde: en la instalación de Daniel es su Studio; en la del alumno es su propia Arbrain (la
+ * edición cliente nunca nombra el Studio, 29 oct 2026).
+ */
+export function sinRespuestaDelServidor(cliente = esEdicionCliente()): string {
+  return cliente ? 'Tu Arbrain no respondió.' : 'El Studio no respondió.'
+}
+
 /** Identidad de la persona en su propia instalación: no es Daniel ni nadie con datos reales. */
 export const CORREO_LOCAL_CLIENTE = 'tu@arbrain.local'
 export const NOMBRE_LOCAL_CLIENTE = 'Tú'
@@ -81,16 +89,26 @@ export const APIS_CLIENTE = [
   '/api/chat/active', '/api/chat/sessions', '/api/chat/complete', '/api/chat/commands', '/api/chat/model',
   '/api/chat/models', '/api/chat/modelos', '/api/chat/modelos-catalogo', '/api/chat/selection', '/api/chat/efforts',
   '/api/chat/limits', '/api/chat/title', '/api/chat/preferencia-motor', '/api/chat/despertadores',
+  // Ver y deshacer (v0.2.13): «Deshacer desde aquí» y Rehacer sobre el checkpoint de archivos de SU daemon; y los botones
+  // de la meta (/goal) del hilo. La prueba real en modo alumno del 28 oct los encontró en 404.
+  '/api/chat/deshacer', '/api/chat/meta',
   // Dictado (21 oct 2026): con la llave de Groq del alumno, que vive solo en su daemon. «Escuchar» (v0.2.10): con su
   // llave de LemonFox, `/api/chat/tts` pide el audio a SU daemon; sin ella responde 503 y suena la mejor voz del sistema.
   '/api/chat/transcribe', '/api/chat/tts',
   // Adjuntos del chat (v0.2.6, un fundador: «el servidor la rechazó (código 404…)»): subir y leer, en la carpeta de datos de
   // la web y no en Supabase (lib/adjuntos-locales.ts). Ambas piden sesión.
   '/api/storage/upload', '/api/storage/adjunto',
+  // Archivos que Levy genera, abiertos y descargados desde el chat (29 oct 2026, T6): `?ruta=` firma con sesión; `/f/…` sirve
+  // solo con la firma (lib/archivos-chat-server.ts), porque lo abre el navegador del sistema o Safari en el teléfono.
+  '/api/chat/archivo',
   // Panel y Taller sobre su daemon y su workspace.
   '/api/cabina/memoria', '/api/cabina/contexto', '/api/cabina/archivos', '/api/cabina/explorador',
   '/api/cabina/documento', '/api/cabina/archivero', '/api/cabina/panel', '/api/cabina/panel-ajustes',
   '/api/cabina/panel-terminal', '/api/cabina/terminal',
+  // Taller › Agentes (29 oct 2026, fundador en Windows: «El Studio no respondió · No disponible en esta edición»): SUS
+  // subagentes (Agent del SDK, bajo su guardia) y la salida de cada uno, de solo lectura. Su daemon responde con su propio
+  // registro (server/src/cabina/trabajos-cliente.ts), nunca el motor, los servidores ni los servicios del Studio.
+  '/api/cabina/trabajos', '/api/cabina/salida',
   // Lienzo local.
   '/api/canvas',
   // Calendario local (21 oct 2026): objetivos, eventos y tareas sobre archivos de su cerebro (lib/planning/local.ts).
@@ -102,6 +120,8 @@ export const APIS_CLIENTE = [
   // Seguridad y primer arranque.
   '/api/manos', '/api/desktop', '/api/local-first/desktop-session', '/api/version', '/api/primer-arranque',
   '/api/confirmaciones', '/api/monitoreo', '/api/local-image', '/api/llaves',
+  // Botón Play (v0.2.13): las reglas de «Permitir siempre», visibles y revocables en Ajustes › Permisos y seguridad.
+  '/api/permisos',
   // Conectar con arbrain.ai (puente de seguimiento, 21 oct 2026): opcional, con token del alumno.
   '/api/progreso',
   // Seguridad del alumno (12 oct 2026): «Lo que hizo Levy», «Pausar todo», carpetas abiertas y tope de gasto.
@@ -110,6 +130,17 @@ export const APIS_CLIENTE = [
   '/api/salud/chat',
   // Tu cerebro en el teléfono (23 oct 2026): estado, encender/apagar y códigos de entrada (scripts/servidor/telefono.mjs).
   '/api/telefono',
+  // Mi marca (29 oct 2026): colores, logo y nombre del dueño desde `mi-marca/` (lib/mi-marca.ts).
+  '/api/mi-marca',
+  // Rutinas (T8, 29 oct 2026): Taller › Rutinas sobre el scheduler de SU daemon (lib/rutinas-cliente.ts). Distinta de
+  // `/api/planning/crons`, que sigue fuera: esa lee el Studio y el historial en Supabase.
+  '/api/rutinas',
+  // Computadora (T16, 29 oct 2026): Taller › Computadora sobre SU daemon (lib/computadora-cliente.ts): memoria, disco,
+  // procesador, reposo y cerrar apps. Distinta de `/api/cabina/servidores` (el Studio de Daniel), que sigue fuera.
+  '/api/computadora',
+  // «Esta pantalla tuvo un problema» y el hilo del chat que no se pintó (30 oct 2026): la línea va a SU carpeta de datos
+  // (`<datos web>/logs`, rueda-log.ts › dirLogs), no a Supabase. Sin ellas, sus caídas no dejaban rastro para diagnosticarlas.
+  '/api/error-pantalla', '/api/chat/hilo-error',
 ] as const
 
 function coincidePrefijo(ruta: string, prefijo: string) {

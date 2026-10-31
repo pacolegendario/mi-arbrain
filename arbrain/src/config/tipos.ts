@@ -6,6 +6,24 @@
  * lo reemplaza por `instalacion.plantilla.ts` (genérico, sin datos de nadie). El código lo lee de aquí y nunca
  * escribe esos datos a mano.
  */
+/** Las cinco categorías del calendario (`features/planning/categorias.ts`), repetidas aquí para no importar la app desde la config. */
+export type CategoriaCampo = 'crear' | 'vender' | 'ensenar' | 'construir' | 'vida'
+
+/**
+ * Una zona de tu vida, pintada como campo de fondo del calendario (28 oct 2026). Su color es el de su `categoria`; `forma` decide
+ * cómo se pinta: `bloque` tiñe la columna, `ventana` es un riel al borde (la comida se encima con el gym y el trabajo profundo).
+ */
+export interface CampoFondo {
+  clave: string
+  titulo: string
+  categoria: CategoriaCampo
+  forma: 'bloque' | 'ventana'
+  /** Días ISO (1 = lunes … 7 = domingo). Vacío = todos. Una franja que cruza la medianoche es del día en que empieza. */
+  dias: readonly number[]
+  /** Franjas «HH:MM» de inicio y fin, en la hora local. Si el fin es menor que el inicio, cruza la medianoche («21:00»–«05:30»). */
+  franjas: readonly (readonly [string, string])[]
+}
+
 export interface Instalacion {
   /** Correo de la persona dueña (sesión sintética del escritorio, buzón de avisos, remitente VAPID). */
   correoDueno: string
@@ -23,6 +41,16 @@ export interface Instalacion {
   idPerfilSecundario: string
   /** Calendario de Google del objetivo del día. '' si no hay. */
   calendarioObjetivoId: string
+  /** Calendario de Google de la rutina (bloques recurrentes que la agenda pliega). '' = se reconoce por frecuencia. */
+  calendarioRutinaId: string
+  /**
+   * Campos de fondo del calendario (28 oct 2026, `planning/campos-fondo.ts`): franjas que se pintan detrás de los eventos sin ser
+   * eventos: las zonas de tu vida (trabajo profundo, gym, comida, noche, sueño). Son los valores de fábrica: cada persona las
+   * enciende, apaga, recolorea y mueve en el engrane del calendario (`planning/zonas.ts`, guardado por persona). [] = ninguna.
+   */
+  camposFondo: readonly CampoFondo[]
+  /** Claves de hábitos que Metas y el Hoy del teléfono nunca pintan (`planning/habitos-hoy.ts › seMuestra`). */
+  habitosFueraDelCalendario: readonly string[]
   /** Raíz del repo cuando no llega por variable (`BUSINESS_OS_ROOT`/`ARBRAIN_HOME`). '' = sin respaldo. */
   raizRepoRespaldo: string
   /** Biblioteca personal de libros (PDF). '' = no existe. */
@@ -69,8 +97,18 @@ export interface Instalacion {
    * `desde` es el día 1 y `hasta` el día del cierre (ya fuera de la cuenta: `total` = días de `desde` a `hasta`): el día de SALIDA
    * al premio, porque lo de `cumplir` es «antes de llegar». `viaje` son las fechas del premio; `firmado: false` las marca «por
    * firmar». La temporada de hábitos lee de aquí su inicio, cierre y premio. Opcional: sin esto no se pinta nada.
+   *
+   * `meta` (24 oct 2026, Daniel: «darles resultados a mis clientes»): el objetivo de la temporada en una línea, el escalón de arriba
+   * de la cascada Temporada → Mes → Semana → Día. Opcional; sin ella la franja solo dice el premio.
    */
-  periodo?: { desde: string; hasta: string; premio: string; viaje?: { desde: string; hasta: string; firmado: boolean }; cumplir: readonly string[] }
+  periodo?: { desde: string; hasta: string; premio: string; meta?: string; viaje?: { desde: string; hasta: string; firmado: boolean }; cumplir: readonly string[] }
+  /**
+   * La tarifa de recompra de la instalación (24 oct 2026, *Buy Back Your Time* p. 63: lo que te paga tu empresa al año ÷ 8,000,
+   * por hora). Es el punto de partida: la persona la fija o la cambia en el engrane del calendario y esa manda (almacén DRIP,
+   * `lib/planning/drip-store.ts`). Opcional: sin esto y sin la propia, el calendario muestra solo horas recompradas y un
+   * «fija tu tarifa». La edición del alumno nace sin ella.
+   */
+  recompra?: { tarifa: number; moneda: string }
   /**
    * Lo que se propone la primera vez en la fila «Hábitos de hoy» (Atomic Habits): la identidad y, por hábito, la señal
    * (hora sugerida) y su versión de 2 minutos. Se editan en la fila y se guardan aparte (`/api/sistema/atomicos`).

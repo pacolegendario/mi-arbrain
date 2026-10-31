@@ -87,7 +87,10 @@ test('cabecera fija: la barra y los días se quedan arriba al hacer scroll', () 
   assert.ok(cab > 0 && riel > cab, 'la cabecera va antes del riel y fuera de él')
   assert.ok(semana.slice(cab, riel).includes('role="columnheader"'), 'los encabezados de día están en la cabecera')
   assert.match(semana, /c\.scrollLeft = r\.scrollLeft/)
-  assert.match(css, /\.rielCab \{ position: sticky; top: var\(--plan-pegado, 0px\)/)
+  // Bajo la barra y, en la Semana, bajo el objetivo fijo (28 oct 2026: `--franja-alto`, medido en SemanaClara).
+  assert.match(css, /\.rielCab \{ position: sticky; top: calc\(var\(--plan-pegado, 0px\) \+ var\(--franja-alto, 0px\)\)/)
+  assert.match(fuente('SemanaClara.tsx'), /'--franja-alto': `\$\{altoFranja\}px`/)
+  assert.match(fuente('claridad.module.css'), /\.franjaPegada \{ position: sticky; top: var\(--plan-pegado, 0px\)/)
   // La barra del calendario, pegada; su alto medido alimenta `--plan-pegado`.
   assert.match(pcss, /\.root\[data-unificada\] > \.barra \{ position:sticky; top:0/)
   assert.match(cal, /'--plan-pegado': `\$\{altoBarra\}px`/)
@@ -116,10 +119,18 @@ test('lo principal se pliega con un toque: cerrado por defecto, recordado y comp
   const a = leerAjustes(JSON.stringify({ ...AJUSTES_BASE, v: VERSION_AJUSTES, abreObjetivo: true, abreTodoElDia: 'si' }))
   assert.deepEqual([a.abreObjetivo, a.abreTodoElDia], [true, false], 'se recuerda; lo inválido vuelve a plegado')
   assert.equal(ajustar(AJUSTES_BASE, { abreObjetivo: true }).abreObjetivo, true)
-  // Semana y Mes pliegan el objetivo con la misma pieza; Semana y Día pliegan lo de día completo con el mismo estado.
-  for (const f of ['SemanaClara.tsx', 'MesClaro.tsx']) assert.match(fuente(f), /plegada=\{plegado \? !plegado\.objetivo : false\} onPlegar=\{plegado \? \(\) => plegado\.alternar\('objetivo'\)/, f)
+  // Semana y Día (25 oct 2026): el objetivo, la temporada y los hábitos se pliegan juntos en la franja de una línea.
+  for (const f of ['SemanaClara.tsx', 'DiaVivo.tsx']) assert.match(fuente(f), /<FranjaPlan /, f)
+  assert.match(fuente('FranjaPlan.tsx'), /clave = 'arbrain\.calendario\.franja-abierta'/)
+  assert.match(fuente('FranjaPlan.tsx'), /usePreferencia\(clave\)/)
+  // El Mes (25 oct 2026, «monk mode mejor solo en la vista de hábitos»): la misma franja, solo con el objetivo; al abrirla, sus
+  // entregables. Recuerda aparte si quedó abierta.
+  assert.match(fuente('MesClaro.tsx'), /<FranjaPlan clave="arbrain\.calendario\.franja-mes-abierta"/)
+  assert.doesNotMatch(fuente('MesClaro.tsx'), /ContadorPeriodo|AnoPrecargado/, 'sin monk mode ni contadores en el Mes')
   assert.match(fuente('SemanaClara.tsx'), /onTodoElDia=\{plegado \? \(\) => plegado\.alternar\('todoElDia'\)/)
-  assert.match(fuente('DiaVivo.tsx'), /onTodoElDia=\{plegado \? \(\) => plegado\.alternar\('todoElDia'\)/)
+  // El Día va sin cabecera ni pastillas de día completo (30 oct 2026): solo la línea de tiempo con la hora en ámbar.
+  assert.doesNotMatch(fuente('DiaVivo.tsx'), /onTodoElDia=/)
+  assert.doesNotMatch(fuente('AgendaMini.tsx'), /<h3>Agenda<\/h3>|camposResumen|d\.pastillas/)
   const cal = fuente('PlanningCalendar.tsx')
   for (const v of ['DiaVivo', 'MesClaro', 'SemanaClara']) assert.match(cal, new RegExp(`<${v} [^]*?plegado=\\{plegado\\}`), v)
   // El objetivo plegado es un botón con aria-expanded: un toque, no ir a configuraciones.

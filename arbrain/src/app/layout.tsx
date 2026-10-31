@@ -10,6 +10,8 @@ import { ReposoVentana } from '@/shared/movimiento/Reposo'
 import { ThemeProvider } from '@/shared/contexts/theme-context'
 import { AuthProvider } from '@/shared/contexts/auth-context'
 import { esEdicionCliente } from '@/lib/edicion'
+import { ZONA_ORIGINAL } from '@/shared/lib/zona-dueno'
+import { MiMarca } from '@/components/MiMarca'
 
 const inter = Inter({
   subsets: ['latin'],
@@ -45,15 +47,18 @@ const themeInitScript = `
     const stored = window.localStorage.getItem('mission-control-theme');
     const hasta = Number(window.localStorage.getItem('mission-control-theme-hasta'));
     const theme = (stored === 'light' || stored === 'dark') && Number.isFinite(hasta) && hasta > Date.now() ? stored : 'auto';
-    // Misma regla que shared/lib/tema-por-hora.ts: claro 06-19 (hora de México), oscuro el resto.
+    // Misma regla que shared/lib/tema-por-hora.ts: claro 06-19 (hora del dueño), oscuro el resto. instalación original: México; el
+    // alumno: la zona de su sistema, que es la del navegador (zonaDueno, 29 oct 2026).
     const forced = window.localStorage.getItem('arbrain-hora-forzada');
     const h = forced !== null && forced !== '' && Number.isInteger(+forced) && +forced >= 0 && +forced <= 23
       ? +forced
-      : Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Mexico_City', hour: '2-digit', hourCycle: 'h23' }).format(new Date())) % 24;
+      : Number(new Intl.DateTimeFormat('en-GB', { timeZone: ${esEdicionCliente() ? 'undefined' : JSON.stringify(ZONA_ORIGINAL)}, hour: '2-digit', hourCycle: 'h23' }).format(new Date())) % 24;
     const resolved = theme === 'auto' ? (h >= 6 && h < 19 ? 'light' : 'dark') : theme;
     document.documentElement.classList.toggle('dark', resolved === 'dark');
     document.documentElement.dataset.theme = resolved;
     document.documentElement.style.colorScheme = resolved;
+    // Estilo de la interfaz (27 oct 2026): 'unificado' prende el lenguaje nacido del botón de enviar; sin valor, el actual.
+    if (window.localStorage.getItem('arbrain-estilo') === 'unificado') document.documentElement.dataset.estilo = 'unificado';
     // Barra de estado de la PWA y de Safari: el tema resuelto, no el esquema del sistema (COLOR_BARRA en theme-context).
     document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.setAttribute('content', resolved === 'dark' ? '#09090b' : '#fafafa'); });
   } catch {
@@ -64,8 +69,9 @@ const themeInitScript = `
 })();
 `
 
-// Edición cliente (23 oct 2026, «Tu cerebro en el teléfono»): instalada en el celular se llama «Tu Arbrain» y lleva su
-// propio icono, para no confundirla con el «Agente Arbrain» del sitio del programa. La instalación original no cambia.
+// Edición cliente (23 oct 2026, «Tu cerebro en el teléfono»): instalada en el celular se llama «Tu Arbrain», para no
+// confundirla con el «Agente Arbrain» del sitio del programa. Su icono es el oscuro de la marca, sin texto (30 oct 2026,
+// Daniel en su iPhone: el claro con «tu Arbrain» no coincidía con la marca). La instalación original no cambia.
 const CLIENTE = esEdicionCliente()
 
 export const metadata: Metadata = {
@@ -74,7 +80,7 @@ export const metadata: Metadata = {
   manifest: CLIENTE ? '/manifest-cliente.json' : '/manifest.json',
   icons: {
     icon: '/icon-192.png',
-    apple: CLIENTE ? '/tu-arbrain-apple.png' : '/apple-touch-icon.png',
+    apple: '/apple-touch-icon.png',
   },
   appleWebApp: {
     capable: true,
@@ -122,6 +128,9 @@ export default function RootLayout({
           type="font/woff2"
           crossOrigin="anonymous"
         />
+        {/* Mi marca (lib/mi-marca.ts): `mi-marca/tema.css` del dueño, servido en tiempo de ejecución y DESPUÉS de las
+            hojas del autor, así que sus variables ganan sin recompilar ni editar globals.css. */}
+        {CLIENTE && <link rel="stylesheet" href="/api/mi-marca/tema" />}
       </head>
       <body className="font-sans antialiased" suppressHydrationWarning>
         <ThemeProvider>
@@ -131,6 +140,7 @@ export default function RootLayout({
             <AuthExpiryGuard />
             <DesktopReloadShortcut />
             <ReposoVentana />
+            {CLIENTE && <MiMarca />}
           </AuthProvider>
         </ThemeProvider>
       </body>

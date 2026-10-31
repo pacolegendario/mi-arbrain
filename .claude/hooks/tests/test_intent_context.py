@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,6 +30,8 @@ class IntentContextTests(unittest.TestCase):
             ('hazme una imagen para el post', 'Imágenes'),
             ('lee este libro conmigo', 'Leer un libro o curso'),
             ('mejora la skill de agenda', 'Mejorar una skill'),
+            ('crea una skill de mi seguimiento de cobros', 'Crear una skill'),
+            ('documenta este proceso para la próxima', 'Crear una skill'),
             ('veamos mi negocio como sistema viable', 'Sistema viable'),
             ('audita el sistema', 'Auditoría'),
         ]
@@ -65,7 +68,7 @@ class IntentContextTests(unittest.TestCase):
             self.assertEqual(M.find('telescopio', root), [])
 
     def test_actual_shared_hook_output(self):
-        proc = subprocess.run(['python3', str(ROOT / '.claude/hooks/memory-recall.py')],
+        proc = subprocess.run([sys.executable, str(ROOT / '.claude/hooks/memory-recall.py')],
                               input=json.dumps({'prompt': 'recuerda esto por favor'}), text=True,
                               capture_output=True, timeout=12)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -88,7 +91,7 @@ class IntentContextTests(unittest.TestCase):
             (memory / 'MEMORY-indice.md').write_text('- `project/demo.md` — recuerdo. **T:** vsl.\n')
             (hooks / 'memory-recall.py').write_bytes((ROOT / '.claude/hooks/memory-recall.py').read_bytes())
             (hooks / 'agenda-context.py').write_text('def agenda_context(): return "AGENDA_PRESERVADA"\n')
-            proc = subprocess.run(['python3', str(hooks / 'memory-recall.py')],
+            proc = subprocess.run([sys.executable, str(hooks / 'memory-recall.py')],
                                   input=json.dumps({'prompt': 'vsl'}), capture_output=True,
                                   text=True, timeout=5)
             self.assertEqual(proc.returncode, 0, proc.stderr)

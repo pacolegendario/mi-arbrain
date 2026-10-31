@@ -6,17 +6,28 @@
  */
 import type { PlanningSnapshot, PlanEvent, PlanTask, PlanMutation } from '@/features/planning/types'
 import { mutationFor } from '@/features/planning/model'
+import { esFase, esMecanicaAlumno } from '@/features/planning/drip'
 import { refrescarCabina } from '../datos'
-import { TZ, sumarDias } from '../model'
+import { zonaCabina, sumarDias } from '../model'
 
 export interface Item { id: string; titulo: string; hora?: string; inicio?: number; fin?: number; orden: number; color: string; peso: number; objetivo: boolean; url?: string; tarea?: PlanTask; recurrente?: boolean }
 export interface Banda { id: string; titulo: string; desde: string; hasta: string; color: string }
 
-export const hora = new Intl.DateTimeFormat('es-MX', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false })
-export const diaDe = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' })
-const minutosDe = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false })
+/** Formateador en la zona del dueño (instalación original: México; alumno: la suya), memorizado por zona. */
+function enZona(locale: string, o: Intl.DateTimeFormatOptions) {
+  const cache = new Map<string, Intl.DateTimeFormat>()
+  return { format: (d: Date | number) => {
+    const z = zonaCabina()
+    let f = cache.get(z)
+    if (!f) { f = new Intl.DateTimeFormat(locale, { ...o, timeZone: z }); cache.set(z, f) }
+    return f.format(d)
+  } }
+}
+export const hora = enZona('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false })
+export const diaDe = enZona('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' })
+const minutosDe = enZona('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
 
-/** Minutos desde la medianoche civil de México. */
+/** Minutos desde la medianoche civil del dueño. */
 export function minutosCiviles(ms: number) { const [h, m] = minutosDe.format(new Date(ms)).split(':').map(Number); return (h % 24) * 60 + m }
 export function duracion(min: number) { if (min < 60) return `${min} min`; const h = Math.floor(min / 60), m = min % 60; return m ? `${h} h ${m} min` : `${h} h` }
 export function faltan(min: number) { return min < 1 ? 'ya' : min < 60 ? `en ${min} min` : `en ${duracion(min)}` }
@@ -29,6 +40,8 @@ export function porDia(snap: PlanningSnapshot | undefined) {
   const fuentes = new Map(snap.sources.map(f => [f.id, f]))
   const push = (d: string, it: Item) => { const l = mapa.get(d) ?? []; l.push(it); mapa.set(d, l) }
   for (const e of snap.events as PlanEvent[]) {
+    // «🔓 Abre … en el classroom» es para los alumnos: no se pinta en el calendario de Daniel (drip.ts `esMecanicaAlumno`).
+    if (esMecanicaAlumno(e)) continue
     const f = fuentes.get(e.sourceId)
     const base = { id: e.id, titulo: e.title || '(sin título)', color: f?.color ?? 'var(--brand)', objetivo: !!f?.objective, url: e.url, recurrente: !!e.recurringEventId }
     if (e.allDay && f?.objective && sumarDias(e.start.slice(0, 10), 1) < e.end.slice(0, 10)) {
@@ -38,6 +51,8 @@ export function porDia(snap: PlanningSnapshot | undefined) {
     if (e.allDay && sumarDias(e.start.slice(0, 10), 1) < e.end.slice(0, 10)) {
       tramos.push({ id: e.id, titulo: e.title, desde: e.start.slice(0, 10), hasta: e.end.slice(0, 10), color: f?.color ?? 'var(--brand)' })
     }
+    // Las fases del programa viven solo como tramo (el Mes): el Día y la Semana no las repiten en cada celda (25 oct 2026).
+    if (esFase(e)) continue
     if (e.allDay) {
       for (let d = e.start.slice(0, 10); d < e.end.slice(0, 10); d = sumarDias(d, 1)) push(d, { ...base, orden: -1, peso: f?.objective ? 0 : 1 })
       continue

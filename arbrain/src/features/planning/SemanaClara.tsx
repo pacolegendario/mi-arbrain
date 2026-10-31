@@ -1,5 +1,5 @@
 'use client'
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { format, parseISO } from 'date-fns'
 import { es } from 'date-fns/locale'
 import { ChevronRight } from 'lucide-react'
@@ -10,13 +10,17 @@ import { tareaObjetivo, tituloCumplido } from './dia-vivo'
 import { tareasDelPeriodo } from './plan-periodo'
 import { diasEntre, objetivoDe, porDia, rejillaDelMes, tareasPorDia } from './periodo-vivo'
 import { compromisosDelDia, entregablesDe, mismoTitulo } from './claridad'
-import { ContadorPeriodo } from './ContadorPeriodo'
-import { Entregables, ObjetivoCaja, Segmentos } from './ObjetivoCaja'
+import { FranjaPlan } from './FranjaPlan'
+import { Entregables, Segmentos } from './ObjetivoCaja'
 import { esc, sinEmoji, useAhora } from './vivo-piezas'
-import { SemanaHoras, type MarcaDia } from './SemanaHoras'
-import { diasDesde, diasVisibles, esFinDeSemana, lunesDe, medianoche, medianocheSiguiente, semanaDeMayoria, sumarDia, TRAMO, type Bloque, type DiasVista } from './semana-horas'
+import { SemanaHoras, type BarraDia, type MarcaDia } from './SemanaHoras'
+import { diasDesde, esDeVariosDias, tramoDeTodoElDia, diasVisibles, esFinDeSemana, lunesDe, medianoche, medianocheSiguiente, semanaDeMayoria, sumarDia, TRAMO, type Bloque, type DiasVista } from './semana-horas'
 import { esCompromiso } from './categorias'
+import { esNoNegociable, seccionDe } from './secciones'
+import { rutinasDiarias } from './rutinas'
 import { Leyenda, type ControlLeyenda } from './Leyenda'
+import { LeyendaDrip, useGobierno } from './gobierno'
+import { esDelegable, semanaDelPrograma, semanasDelPrograma, type LecturaDrip } from './drip'
 import type { PlanEvent, PlanItem, PlanTask, PlanningSnapshot } from './types'
 import c from './claridad.module.css'
 
@@ -72,25 +76,43 @@ export function SelectorVista({ vista, onVista }: { vista: VistaSemana; onVista:
 }
 
 /** Los bloques con hora de la semana: eventos visibles y tareas con hora. Lo de día completo va a la franja. */
-export function bloquesDeSemana(eventos: PlanEvent[], tareas: PlanTask[], visible: (e: PlanEvent) => boolean, color: (e: PlanEvent) => string | null): Bloque[] {
+export function bloquesDeSemana(eventos: PlanEvent[], tareas: PlanTask[], visible: (e: PlanEvent) => boolean, color: (e: PlanEvent) => string | null,
+  /** DRIP (24 oct 2026): la etiqueta «delegable», de quién es y si está protegido. Sin esto (la vista del chat), nada cambia. */
+  drip?: (e: PlanEvent) => LecturaDrip): Bloque[] {
+  // La Perfect Week (24 oct 2026): rutina es lo que se repite casi a diario (rutinas.ts), no cualquier serie; la clase semanal resalta.
+  const rutinas = rutinasDiarias(eventos, iso => dayKey(parseISO(iso)))
   return [
     ...eventos.filter(e => !e.allDay && visible(e)).map(e => ({ id: e.id, titulo: sinEmoji(e.title || '(sin título)'), inicio: Date.parse(e.start), fin: Date.parse(e.end), color: color(e), movible: e.editable,
-      rutina: Boolean(e.recurringEventId), compromiso: esCompromiso(e) })),
+      rutina: rutinas.has(e.id), compromiso: esCompromiso(e), seccion: seccionDe(e) ?? undefined, innegociable: esNoNegociable(e) || undefined, ...(drip ? marcaDrip(drip(e)) : {}) })),
     ...tareas.filter(t => t.due && hasTime(t.due) && !t.completed).map(t => { const ini = Date.parse(t.due!); return { id: t.id, titulo: sinEmoji(t.title), inicio: ini, fin: ini + (t.durationMinutes ?? 30) * 60_000, color: null, movible: true, tarea: true, prioridad: t.priority === 1, ...(t.durationMinutes ? {} : { sinDuracion: true }) } }),
   ]
 }
-/** Lo de día completo, por día civil (un viaje de tres días aparece en sus tres columnas). */
+/** Lo que DRIP le pone a un bloque de la rejilla: su cuadrante, la etiqueta de delegable, de quién es y si está protegido. */
+export const marcaDrip = (l: LecturaDrip) => ({ drip: l.cuadrante, delegable: esDelegable(l.cuadrante), delegadoA: l.delegadoA, protegido: l.protegido })
+/**
+ * Lo de día completo de UN día, por día civil. Lo de varios días (uno a uno, demo day, viajes) no se repite en cada columna
+ * (25 oct 2026, Daniel: «termina de limpiar el ruido»): es una sola barra que cruza sus días (`barrasDeSemana`).
+ */
 export function todoElDiaDeSemana(dias: string[], eventos: PlanEvent[], visible: (e: PlanEvent) => boolean, color: (e: PlanEvent) => string | null, abrir?: (e: PlanEvent) => void) {
   const mapa = new Map<string, MarcaDia[]>(dias.map(d => [d, []]))
   for (const e of eventos) {
-    if (!e.allDay || !visible(e)) continue
+    if (!e.allDay || !visible(e) || esDeVariosDias(e)) continue
     for (const d of dias) if (e.start.slice(0, 10) <= d && d < e.end.slice(0, 10)) mapa.get(d)!.push({ id: e.id, titulo: sinEmoji(e.title || '(sin título)'), color: color(e), abrir: abrir ? () => abrir(e) : undefined })
   }
   return mapa
 }
 
+/** Lo de varios días que toca los días a la vista: una barra por evento, de su primer a su último día (inclusive). */
+export function barrasDeSemana(dias: string[], eventos: PlanEvent[], visible: (e: PlanEvent) => boolean, color: (e: PlanEvent) => string | null, abrir?: (e: PlanEvent) => void): BarraDia[] {
+  if (!dias.length) return []
+  const primero = dias[0], ultimo = dias[dias.length - 1]
+  return eventos.filter(e => e.allDay && visible(e) && esDeVariosDias(e)).map(e => ({ e, t: tramoDeTodoElDia(e) })).filter(({ t }) => t[0] <= ultimo && t[1] >= primero)
+    .sort((x, y) => x.t[0].localeCompare(y.t[0]) || y.t[1].localeCompare(x.t[1]))
+    .map(({ e, t }) => ({ id: e.id, titulo: sinEmoji(e.title || '(sin título)'), color: color(e), desde: t[0], hasta: t[1], abrir: abrir ? () => abrir(e) : undefined }))
+}
+
 export function SemanaClara({ goals, guardarObjetivo, fecha, ventana, onVentana, snapshot, eventos, visible, color, tareas, zona, cargando, donde = 'seccion', leyenda, onDia, onAbrir, onMover, onEstirar, onCrear,
-  vista = 'horas', enfoque = false, diasVista = null, finDeSemana = true, tramo = TRAMO, compacta = false, etiquetaZona = null, plegado }: {
+  vista = 'horas', enfoque = false, diasVista = null, finDeSemana = true, tramo = TRAMO, compacta = false, etiquetaZona = null, plegado, dosColumnas = false, semanaPerfecta = false, corteRutina = null }: {
   goals: { data: GoalSnapshot | null; error: string | null }
   /** El primer día visible y cuántos se ven (null hasta que la rejilla se mida: entonces manda la semana de `fecha`). */
   ventana?: { inicio: string | null; n: number }
@@ -116,6 +138,13 @@ export function SemanaClara({ goals, guardarObjetivo, fecha, ventana, onVentana,
   tramo?: { desde: number; hasta: number }; compacta?: boolean; etiquetaZona?: string | null
   /** Lo principal plegado en una línea (el objetivo y lo de día completo); un toque lo abre. Sin esto, todo abierto (el chat). */
   plegado?: Plegado
+  /** Pantalla completa (24 oct 2026): a la izquierda la temporada, el foco abierto con sus entregables y la lista de cada día; a la
+   *  derecha la semana en horas a alto completo (7 columnas, de 5:00 a 22:00, sin scroll). Horas · Agenda dejan de ser excluyentes. */
+  dosColumnas?: boolean
+  /** La Semana Perfecta en fantasma detrás de los bloques (engrane › DRIP). La plantilla sale del almacén DRIP (useGobierno). */
+  semanaPerfecta?: boolean
+  /** La rutina a futuro no se pinta (26 oct 2026): los fantasmas de la Semana Perfecta solo hasta este instante. null = todos. */
+  corteRutina?: number | null
 }) {
   const ahora = useAhora(), hoy = dayKey(new Date(ahora))
   const semana = dayKey(fecha)
@@ -134,45 +163,62 @@ export function SemanaClara({ goals, guardarObjetivo, fecha, ventana, onVentana,
   const objetivo = useMemo(() => goals.data ? objetivoDe(goals.data.goals, snapshot, 'week', desde) : null, [goals.data, snapshot, desde])
   const entregables = goal ? entregablesDe(goal.success).items : []
   const hechos = entregables.filter(e => e.hecho).length
-  const n = numeroDeSemana(desde)
+  // La semana del PROGRAMA (28 oct 2026, Daniel: «la etiqueta S5 contradice el plan»): sale de las fases del calendario, la misma
+  // que pinta el Mes (S0 = 19–25 oct, S1 = 26 oct, firmado el 24 oct). Antes era la semana del mes (`numeroDeSemana`): el 26 oct
+  // caía en la quinta de octubre. Sin programa, sin número.
+  const programa = useMemo(() => semanasDelPrograma(eventos), [eventos])
+  const s = semanaDelPrograma(desde, programa)
   const objetivos = useMemo(() => new Map(diasRiel.map(x => [x, goals.data ? objetivoDelDia(goals.data.goals, snapshot, x, zona) : null])), [goals.data, snapshot, diasRiel, zona])
 
   const porId = useMemo(() => new Map<string, PlanItem>([...eventos, ...tareas].map(i => [i.id, i])), [eventos, tareas])
-  const bloques = useMemo(() => bloquesDeSemana(eventos, tareas, visible, color), [eventos, tareas, visible, color])
+  const gobierno = useGobierno()
+  const bloques = useMemo(() => bloquesDeSemana(eventos, tareas, visible, color, gobierno?.lectura), [eventos, tareas, visible, color, gobierno?.lectura])
   const todoElDia = useMemo(() => todoElDiaDeSemana(diasRiel, eventos, visible, color, onAbrir), [diasRiel, eventos, visible, color, onAbrir])
+  const barras = useMemo(() => barrasDeSemana(diasRiel, eventos, visible, color, onAbrir), [diasRiel, eventos, visible, color, onAbrir])
   const estrellas = useMemo(() => new Map([...objetivos].map(([d, o]) => [d, o ? { titulo: o.titulo, cumplido: o.cumplido } : null])), [objetivos])
   const item = (b: Bloque) => porId.get(b.id)
   // Enfoque (10 oct 2026, Daniel): se van los chips de categorías y el subtítulo; quedan el objetivo, los botones y la rejilla.
-  const chips = leyenda && !enfoque ? <Leyenda ctl={leyenda} eventos={eventos} desde={medianoche(visibles[0])} hasta={medianocheSiguiente(visibles[visibles.length - 1])} periodo="semana" /> : null
+  // DRIP (24 oct 2026): la leyenda es la matriz; en ancho vive en la barra del calendario y aquí no se repite.
+  const chips = leyenda && !enfoque ? gobierno ? (gobierno.leyendaEnBarra ? null : <LeyendaDrip />)
+    : <Leyenda ctl={leyenda} eventos={eventos} desde={medianoche(visibles[0])} hasta={medianocheSiguiente(visibles[visibles.length - 1])} periodo="semana" /> : null
 
 
-  return <section className={c.vista} aria-label={`Semana del ${format(parseISO(desde), "d 'de' MMMM", { locale: es })}`}>
-    {/* El objetivo nace plegado en una línea (ronda 3): un toque lo abre con sus entregables. */}
-    <ObjetivoCaja rotulo={plegado && !plegado.objetivo ? <>Semana{n > 0 && <b> · S{n}</b>}</> : <>Objetivo de la semana{n > 0 && <b> · S{n}</b>}{goal?.status === 'draft' && <em> · en planificación</em>}{goal?.status === 'completed' && <em> · cumplido</em>}</>}
-      titulo={objetivo?.titulo ?? null} vacio="Sin objetivo para esta semana." leyendo={!goals.data && !goals.error}
-      cuenta={entregables.length ? { k: hechos, n: entregables.length, clave: `sem-${goal!.id}-${hechos}` } : null}
-      plegada={plegado ? !plegado.objetivo : false} onPlegar={plegado ? () => plegado.alternar('objetivo') : undefined}>
-      {goal ? <>
-        <Segmentos k={hechos} n={entregables.length} i={1} />
-        <Entregables texto={goal.success} guardar={guardarObjetivo ? success => guardarObjetivo({ ...goal, success }) : undefined} i0={2} nombre="Entregables de la semana" />
-      </> : null}
-    </ObjetivoCaja>
-    <ContadorPeriodo />
-
-    {!enfoque && <div className={`${c.subtitulo} ${c.entra}`} style={esc(6)}><h3>{vista === 'horas' ? 'La semana en horas' : 'Cada día'}</h3></div>}
-
-    {cargando && !snapshot ? <p className={c.leyendo}>Leyendo tu calendario…</p>
-      : vista === 'horas' ? <div className={c.entra} style={esc(7)}><SemanaHoras listo={Boolean(snapshot) || !cargando} dias={onVentana ? undefined : dias} semana={semana} inicio={inicio} onVentana={onVentana} sinBarra={enfoque} hoy={hoy} ahora={ahora} bloques={bloques} todoElDia={todoElDia} estrellas={estrellas} onDia={onDia} donde={donde} barra={chips} amplia={enfoque}
-        diasVista={diasVista} finDeSemana={finDeSemana} tramo={tramo} compacta={compacta} zona={etiquetaZona}
+  const etiqueta = `Semana del ${format(parseISO(desde), "d 'de' MMMM", { locale: es })}`
+  // La franja (25 oct 2026, Daniel: «la UI actual me quita la mitad de la pantalla del calendario»): en UNA línea; desde las 08:10
+  // solo el objetivo de la semana (sin hábitos ni temporada: los hábitos van en el Día, la temporada en la vista H) y, al abrirla,
+  // el objetivo con sus entregables.
+  const franja = <FranjaPlan rotulo={<>Semana{s && <b> · {s}</b>}{goal?.status === 'draft' && <em> · en planificación</em>}{goal?.status === 'completed' && <em> · cumplido</em>}</>}
+    titulo={objetivo?.titulo ?? null} vacio={!goals.data && !goals.error ? 'Leyendo el objetivo…' : 'Sin objetivo para esta semana.'}
+    cuenta={entregables.length ? { k: hechos, n: entregables.length } : null}
+    detalle={goal && entregables.length > 0 && <>
+      <Segmentos k={hechos} n={entregables.length} i={1} />
+      <Entregables texto={goal.success} guardar={guardarObjetivo ? success => guardarObjetivo({ ...goal, success }) : undefined} i0={2} nombre="Entregables de la semana" />
+    </>} />
+  // El objetivo fijo arriba (28 oct 2026, Daniel: «debe quedarse FIJO arriba al hacer scroll, justo debajo de la barra… junto con la
+  // cabecera de días»): la franja se pega bajo la barra (`--plan-pegado`) y la cabecera de días de SemanaHoras, bajo la franja
+  // (`--franja-alto`, su alto medido: plegada es una línea, abierta la lista).
+  const pegada = useRef<HTMLDivElement>(null)
+  const [altoFranja, setAltoFranja] = useState(0)
+  useLayoutEffect(() => {
+    const el = pegada.current
+    if (!el) return
+    const medir = () => setAltoFranja(el.offsetHeight)
+    medir()
+    const o = new ResizeObserver(medir); o.observe(el)
+    return () => o.disconnect()
+  }, [vista, dosColumnas])
+  const franjaPegada = <div ref={pegada} className={c.franjaPegada} data-franja-pegada>{franja}</div>
+  const horasRejilla = (llenar: boolean) => <SemanaHoras listo={Boolean(snapshot) || !cargando} dias={onVentana ? undefined : dias} semana={semana} inicio={inicio} onVentana={onVentana} sinBarra={enfoque} hoy={hoy} ahora={ahora} bloques={bloques} todoElDia={todoElDia} barras={barras} estrellas={estrellas} onDia={onDia} donde={donde} barra={chips} amplia={enfoque}
+        diasVista={llenar ? 7 : diasVista} finDeSemana={finDeSemana} tramo={tramo} compacta={compacta} zona={etiquetaZona} llenar={llenar}
         todoElDiaAbierto={plegado?.todoElDia} onTodoElDia={plegado ? () => plegado.alternar('todoElDia') : undefined}
         onAbrir={onAbrir ? b => { const i = item(b); if (i) onAbrir(i) } : undefined}
         onMover={onMover ? (b, inicio, fin) => { const i = item(b); if (i) onMover(i, inicio, fin) } : undefined}
         onEstirar={onEstirar ? (b, fin) => { const i = item(b); if (i) onEstirar(i, fin) } : undefined}
-        onCrear={onCrear} /></div>
-      : <>{chips}<ol className={c.dias}>{dias.filter(d => finDeSemana || !esFinDeSemana(d)).map((dia, i) => {
+        onCrear={onCrear} perfecta={semanaPerfecta ? gobierno?.doc?.semana ?? null : null} corteRutina={corteRutina} />
+  const listaDias = (desdeI: number) => <ol className={c.dias}>{dias.filter(d => finDeSemana || !esFinDeSemana(d)).map((dia, i) => {
         const f = parseISO(dia), od = objetivos.get(dia) ?? null, esHoy = dia === hoy, pasado = dia < hoy
         const { lista, resto } = compromisosDelDia(agenda.get(dia)!, porDiaTareas.get(dia) ?? [], 2, t => !!od && mismoTitulo(t, od.titulo))
-        return <li key={dia} className={c.entra} style={esc(7 + i)}>
+        return <li key={dia} className={c.entra} style={esc(desdeI + i)}>
           <button className={c.dia} data-hoy={esHoy || undefined} data-pasado={pasado || undefined} onClick={() => onDia(dia)}
             aria-label={`Abrir el ${format(f, "EEEE d", { locale: es })}${od ? `: ${od.titulo}` : ''}`}>
             <span className={c.fecha}><small>{quita(format(f, 'EEE', { locale: es }))}</small><b>{format(f, 'd')}</b>{esHoy && <em>Hoy</em>}</span>
@@ -186,6 +232,22 @@ export function SemanaClara({ goals, guardarObjetivo, fecha, ventana, onVentana,
             <ChevronRight size={14} aria-hidden className={c.ir} />
           </button>
         </li>
-      })}</ol></>}
+      })}</ol>
+
+  // Pantalla completa (25 oct 2026, Daniel: «me quita la mitad de la pantalla del calendario»): la franja arriba y la rejilla con
+  // todo el ancho y todo el alto que queda; la rejilla hace su propio scroll. Sustituye las dos columnas del 24 oct.
+  if (dosColumnas && vista === 'horas') return <section className={c.vista} data-dos-columnas data-llena aria-label={etiqueta}>
+    {franja}
+    <div className={c.rejillaLlena}>
+      {cargando && !snapshot ? <p className={c.leyendo}>Leyendo tu calendario…</p> : horasRejilla(true)}
+    </div>
+  </section>
+
+  return <section className={c.vista} data-llena={vista === 'horas' || undefined} aria-label={etiqueta} style={vista === 'horas' ? { '--franja-alto': `${altoFranja}px` } as CSSProperties : undefined}>
+    {vista === 'horas' ? franjaPegada : franja}
+
+    {cargando && !snapshot ? <p className={c.leyendo}>Leyendo tu calendario…</p>
+      : vista === 'horas' ? <div className={`${c.rejillaLlena} ${c.entra}`} style={esc(2)}>{horasRejilla(false)}</div>
+      : <>{chips}{listaDias(3)}</>}
   </section>
 }

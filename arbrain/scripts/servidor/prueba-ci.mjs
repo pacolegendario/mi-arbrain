@@ -40,6 +40,23 @@ const HOST = '127.0.0.1'
 const t0 = Date.now()
 const seg = () => `${Math.round((Date.now() - t0) / 1000)} s`
 const log = (m) => console.log(`[prueba-ci ${seg()}] ${m}`)
+
+// Windows (rc4 y rc5 de la 0.2.16, y el «fetch failed» suelto de la 0.2.14 y la 0.2.15): tras unos segundos sin pedir
+// nada, una lectura puede caer con «fetch failed» porque el socket keep-alive que reutiliza ya lo cerró el servidor. Una
+// lectura (GET/HEAD) que cae así ANTES de recibir respuesta se repite UNA vez con conexión nueva, y queda en el log con
+// su causa: no esconde una caída de verdad (el segundo intento falla igual y la prueba se detiene).
+const fetchOriginal = globalThis.fetch
+globalThis.fetch = async (url, opciones = {}) => {
+  try {
+    return await fetchOriginal(url, opciones)
+  } catch (e) {
+    const metodo = String(opciones?.method ?? 'GET').toUpperCase()
+    const causa = e?.cause?.code ?? e?.cause?.message ?? ''
+    if (!(e instanceof TypeError) || !/fetch failed/.test(e.message) || !['GET', 'HEAD'].includes(metodo)) throw e
+    log(`aviso: ${metodo} ${String(url).replace(/^https?:\/\/[^/]+/, '')} cayó antes de responder (${causa || 'sin causa'}); repito una vez con conexión nueva`)
+    return fetchOriginal(url, opciones) // el socket roto ya se descartó: este intento abre uno nuevo
+  }
+}
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms))
 
 function puertoLibre() {
@@ -234,7 +251,33 @@ async function recorrido(puerto) {
   if (obj.status !== 200 || OBJETIVOS_EN_CASILLAS.some((t) => !delDia.includes(t))) return `objetivos del día: ${obj.status}, llegan ${JSON.stringify(delDia)} (se esperaban los 3)`
   log(`calendario: los ${OBJETIVOS_EN_CASILLAS.length} objetivos del día de objetivos.md llegan a la vista`)
   log(`calendario: los ${OBJETIVOS_DEL_DIA.length} objetivos del día escritos a mano se pintan y /calendar existe${calendario.status === 200 ? '' : ' (tras la bienvenida)'}`)
+  const taller = await recorridoTaller(base, cookie)
+  if (taller) return taller
   return await recorridoSesion(base, cookie)
+}
+
+/**
+ * 0.2.16 (fundador en Windows, 29 oct 2026: «Taller › Agentes muestra "El Studio no respondió · No disponible en esta
+ * edición"»). Sin llave: la fuente de Taller › Agentes responde 200 desde el daemon del alumno (no el 404 del proxy),
+ * con SUS subagentes (ninguno en una instalación nueva) y sin nada del Studio; la salida de un subagente la contesta
+ * su daemon (404 «no está en el registro», no «No disponible en esta edición»).
+ */
+async function recorridoTaller(base, cookie) {
+  const r = await fetch(`${base}/api/cabina/trabajos?lineas=6`, { headers: { cookie } })
+  const texto = await r.text()
+  let j = {}
+  try { j = JSON.parse(texto) } catch { /* se reporta abajo */ }
+  if (r.status !== 200) return `Taller › Agentes: /api/cabina/trabajos respondió ${r.status} (${texto.slice(0, 200)}), se esperaba 200`
+  if (!Array.isArray(j.internas) || !Array.isArray(j.terminales)) return `Taller › Agentes: /api/cabina/trabajos no trae internas y terminales: ${texto.slice(0, 200)}`
+  if (j.terminales.length || (j.servidores ?? []).length || (j.servicios ?? []).length) return `Taller › Agentes: el daemon del alumno devolvió terminales, servidores o servicios (son del Studio): ${texto.slice(0, 200)}`
+  if (/Studio/i.test(texto)) return `Taller › Agentes: la respuesta nombra el Studio: ${texto.slice(0, 200)}`
+  const sinSesion = await fetch(`${base}/api/cabina/trabajos?lineas=6`, { redirect: 'manual' })
+  if (sinSesion.status === 200) return 'Taller › Agentes: /api/cabina/trabajos respondió 200 sin sesión'
+  const salida = await fetch(`${base}/api/cabina/salida?tarea=no-existe&lineas=5`, { headers: { cookie } })
+  const sj = await salida.json().catch(() => ({}))
+  if (salida.status === 200 || /disponible en esta edici/i.test(String(sj.error ?? ''))) return `Taller › Agentes: /api/cabina/salida respondió ${salida.status} ${JSON.stringify(sj).slice(0, 160)} (se esperaba la respuesta del daemon: tarea no registrada)`
+  log(`Taller › Agentes: /api/cabina/trabajos 200 desde el daemon del alumno (${j.internas.length} subagentes), sin sesión ${sinSesion.status}, salida contestada por el daemon (${salida.status})`)
+  return null
 }
 
 /**
@@ -449,68 +492,106 @@ async function recorridoExpediente(base, cookie) {
   return await recorridoPermisos(base, cookie)
 }
 
-// ── Recorrido v0.2.10: modo de permisos y voz de las respuestas (grupal del 23 oct) ─────────────────────────────────────
+// ── Recorrido v0.2.10: modo de permisos y voz de las respuestas (grupal del 23 oct); 0.2.15: modo Autónomo ─────────────
 
 /**
- * Por la web real, con la sesión: el modo nace «carpeta»; la persona lo cambia desde Ajustes (la web pone el secreto) a
- * «libre» y de vuelta a «preguntar»; un modo inventado se rechaza; el cambio queda en «Lo que hizo Levy». Y «Escuchar»
- * sin llave de LemonFox no se cuelga: `/api/chat/tts` responde rápido con error y la app cae a la voz del sistema.
+ * Por la web real, con la sesión: el modo nace «carpeta»; la persona lo cambia desde Ajustes (la web pone el secreto);
+ * un modo inventado y el viejo «libre» se rechazan; el cambio queda en «Lo que hizo Levy». Después, el modo Autónomo con
+ * su consentimiento (0.2.15). Y «Escuchar» sin llave de LemonFox no se cuelga: `/api/chat/tts` responde rápido con
+ * error y la app cae a la voz del sistema.
  */
 async function recorridoPermisos(base, cookie) {
   const json = { cookie, 'Content-Type': 'application/json', Origin: base }
   const leer = async () => { const r = await fetch(`${base}/api/seguridad/permisos`, { headers: { cookie } }); return { st: r.status, j: await r.json().catch(() => ({})) } }
-  const fijar = async (modo) => { const r = await fetch(`${base}/api/seguridad/permisos`, { method: 'POST', headers: json, body: JSON.stringify({ modo }) }); return { st: r.status, j: await r.json().catch(() => ({})) } }
+  const mandar = async (cuerpo) => { const r = await fetch(`${base}/api/seguridad/permisos`, { method: 'POST', headers: json, body: JSON.stringify(cuerpo) }); return { st: r.status, j: await r.json().catch(() => ({})) } }
+  const fijar = (modo) => mandar({ modo, via: 'ajustes' })
   let r = await leer()
   if (r.st !== 200 || r.j.modo !== 'carpeta') return `permisos: el modo de fábrica respondió ${r.st} ${JSON.stringify(r.j).slice(0, 200)} (se esperaba «carpeta»)`
-  r = await fijar('libre')
-  if (r.st !== 200 || r.j.modo !== 'libre') return `permisos: cambiar a «Sin preguntar» respondió ${r.st} ${JSON.stringify(r.j).slice(0, 200)}`
-  if ((await leer()).j.modo !== 'libre') return 'permisos: el modo no quedó guardado'
+  r = await fijar('preguntar')
+  if (r.st !== 200 || r.j.modo !== 'preguntar') return `permisos: cambiar a «Preguntar siempre» respondió ${r.st} ${JSON.stringify(r.j).slice(0, 200)}`
+  if ((await leer()).j.modo !== 'preguntar') return 'permisos: el modo no quedó guardado'
   if ((await fijar('todo')).st !== 400) return 'permisos: un modo inventado no se rechazó'
-  if ((await fijar('preguntar')).j.modo !== 'preguntar') return 'permisos: no se pudo volver a «Preguntar siempre»'
+  if ((await fijar('libre')).st !== 400) return 'permisos: el modo viejo «libre» (Sin preguntar) no se rechazó'
+  if ((await fijar('carpeta')).j.modo !== 'carpeta') return 'permisos: no se pudo volver a «Automático en mi carpeta»'
   const bit = await (await fetch(`${base}/api/seguridad/bitacora?limite=20`, { headers: { cookie } })).json().catch(() => ({}))
   if (!(bit.acciones ?? []).some((a) => /Permisos de Levy/.test(a.que ?? ''))) return 'permisos: el cambio no quedó en «Lo que hizo Levy»'
-  log('permisos: nace «Automático en mi carpeta», se cambia desde Ajustes y queda en «Lo que hizo Levy»')
-  const sinFreno = await recorridoSinFreno(base, json, leer, fijar)
-  if (sinFreno) return sinFreno
+  log('permisos: nace «Automático en mi carpeta», se cambia desde Ajustes, rechaza modos inventados y queda en «Lo que hizo Levy»')
+  const autonomo = await recorridoAutonomo(base, cookie, leer, mandar, fijar)
+  if (autonomo) return autonomo
   const t0 = Date.now()
   const tts = await fetch(`${base}/api/chat/tts`, { method: 'POST', headers: json, body: JSON.stringify({ text: 'Hola', lector: true, velocidad: 1 }) })
   const jt = await tts.json().catch(() => ({}))
   // 503 «sin_voz_servidor» lo dice SU daemon (la ruta existe en cliente y llega hasta él); 404 sería la ruta bloqueada.
   if (tts.status !== 503 || jt.code !== 'sin_voz_servidor' || Date.now() - t0 > 15_000) return `voz: sin llave de LemonFox, /api/chat/tts respondió ${tts.status} ${JSON.stringify(jt).slice(0, 160)} en ${Date.now() - t0} ms (se esperaba 503 sin_voz_servidor, rápido)`
   log(`voz: sin llave de LemonFox, el daemon responde «sin_voz_servidor» en ${Date.now() - t0} ms y «Escuchar» usa la voz del sistema`)
+  const dictado = await recorridoDictado(base, cookie)
+  if (dictado) return dictado
+  vocesDelSistema()
   return null
 }
 
-// ── Recorrido v0.2.10: «Quitar también el freno (bajo mi responsabilidad)» dentro de «Sin preguntar» (23 oct) ──────────
+/**
+ * Dictado (29 oct 2026, un fundador en Windows): lo que graba WebView2 (webm/opus) llega por la web a SU daemon y, sin llave
+ * de Groq, la respuesta es «falta la llave» (503 stt_not_configured, la pantalla lleva a Ajustes › Voz), nunca un error
+ * de formato (415/422) ni la ruta bloqueada (404). No usa micrófono: unos bytes con la cabecera EBML de un webm.
+ */
+async function recorridoDictado(base, cookie) {
+  const form = new FormData()
+  form.set('audio', new Blob([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, ...new Array(2048).fill(0)])], { type: 'audio/webm;codecs=opus' }), 'grabacion.webm')
+  const t0 = Date.now()
+  const r = await fetch(`${base}/api/chat/transcribe`, { method: 'POST', headers: { cookie, Origin: base }, body: form })
+  const j = await r.json().catch(() => ({}))
+  if (r.status !== 503 || j.code !== 'stt_not_configured') return `dictado: sin llave de Groq, /api/chat/transcribe con webm/opus respondió ${r.status} ${JSON.stringify(j).slice(0, 160)} (se esperaba 503 stt_not_configured)`
+  log(`dictado: webm/opus llega a su daemon y, sin llave de Groq, responde «stt_not_configured» en ${Date.now() - t0} ms (la pantalla lleva a Ajustes › Voz)`)
+  return null
+}
 
 /**
- * Por la web real: fuera de «Sin preguntar» no se puede (409); con otra frase, 400; con la exacta (validada por el
- * daemon) se activa y se ve con su hora; cambiar de modo lo apaga solo y volver a «Sin preguntar» no lo revive; se
- * apaga con un clic; activación y desactivaciones quedan en «Lo que hizo Levy». Termina en «Preguntar siempre».
+ * Voces del sistema en Windows: el respaldo de «Escuchar» sin LemonFox es speechSynthesis de WebView2, que habla con
+ * las voces SAPI del sistema. System.Speech lista esas mismas. Solo informa (el runner no es la computadora del alumno):
+ * cuántas hay y si alguna es en español; si PowerShell no puede, lo dice en una línea.
  */
-async function recorridoSinFreno(base, json, leer, fijar) {
-  const FRASE = 'quito el freno bajo mi responsabilidad'
-  const freno = async (cuerpo) => { const r = await fetch(`${base}/api/seguridad/permisos`, { method: 'POST', headers: json, body: JSON.stringify(cuerpo) }); return { st: r.status, j: await r.json().catch(() => ({})) } }
+function vocesDelSistema() {
+  if (process.platform !== 'win32') return
+  const ps = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command',
+    'Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Culture.Name + \'|\' + $_.VoiceInfo.Name }'],
+  { encoding: 'utf8', timeout: 60_000 })
+  if (ps.status !== 0) { log(`voces de Windows: PowerShell System.Speech no respondió (${ps.status ?? ps.error?.message}); «Escuchar» queda con la voz por defecto de WebView2`); return }
+  const voces = (ps.stdout ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  const es = voces.filter((l) => /^es-/i.test(l))
+  log(`voces de Windows (System.Speech): ${voces.length} (${voces.slice(0, 6).join(', ')})${es.length ? ` · en español: ${es.length}` : ' · ninguna en español: Ajustes › Voz le dice al alumno cómo agregarla'}`)
+}
+
+// ── Recorrido 0.2.15: modo Autónomo con consentimiento versionado (reemplaza «Sin preguntar» y el freno quitado) ──────
+
+/**
+ * Por la web real: el GET trae el texto con su versión y su huella; Autónomo sin aceptar responde 409 «consentimiento»;
+ * con una huella que no es la del texto, 409 «version»; con la versión y la huella del GET se activa y guarda el
+ * consentimiento; «Volver a preguntar» (píldora) lo conserva; retirarlo vuelve a «carpeta» y lo borra. Aceptación,
+ * vuelta y retiro quedan en «Lo que hizo Levy». Termina en «Preguntar siempre».
+ */
+async function recorridoAutonomo(base, cookie, leer, mandar, fijar) {
   let r = await leer()
-  if (r.j.sinFreno !== false || r.j.frase !== FRASE) return `freno: el estado de fábrica no trae sinFreno=false y la frase (${JSON.stringify(r.j).slice(0, 200)})`
-  if ((r = await freno({ sinFreno: true, frase: FRASE })).st !== 409) return `freno: fuera de «Sin preguntar» respondió ${r.st} (se esperaba 409)`
-  if ((await fijar('libre')).j.modo !== 'libre') return 'freno: no se pudo pasar a «Sin preguntar»'
-  if ((r = await freno({ sinFreno: true, frase: 'sí, quítalo' })).st !== 400 || (await leer()).j.sinFreno !== false) return `freno: una frase equivocada respondió ${r.st} o lo activó`
-  if ((r = await freno({ sinFreno: true })).st !== 400) return `freno: sin frase respondió ${r.st} (se esperaba 400)`
-  r = await freno({ sinFreno: true, frase: '  Quito el freno bajo mi responsabilidad. ' })
-  if (r.st !== 200 || r.j.sinFreno !== true || typeof r.j.sinFrenoDesde !== 'number') return `freno: con la frase respondió ${r.st} ${JSON.stringify(r.j).slice(0, 200)}`
-  if ((await leer()).j.sinFreno !== true) return 'freno: no quedó guardado'
-  if ((r = await fijar('carpeta')).j.sinFreno !== false) return `freno: cambiar a «Automático en mi carpeta» no lo apagó (${JSON.stringify(r.j).slice(0, 200)})`
-  if ((r = await fijar('libre')).j.sinFreno !== false) return 'freno: volver a «Sin preguntar» lo revivió'
-  if ((await freno({ sinFreno: true, frase: FRASE })).j.sinFreno !== true) return 'freno: no se pudo volver a activar'
-  if ((r = await freno({ sinFreno: false })).st !== 200 || r.j.sinFreno !== false) return `freno: apagarlo con un clic respondió ${r.st} ${JSON.stringify(r.j).slice(0, 200)}`
-  if ((await fijar('preguntar')).j.modo !== 'preguntar') return 'freno: no se pudo volver a «Preguntar siempre»'
-  const bit = await (await fetch(`${base}/api/seguridad/bitacora?limite=50`, { headers: { cookie: json.cookie } })).json().catch(() => ({}))
-  const ques = (bit.acciones ?? []).map((a) => `${a.que ?? ''} · ${a.motivo ?? ''}`)
-  const quitados = ques.filter((q) => /^Freno quitado bajo tu responsabilidad/.test(q)).length
-  const devueltos = ques.filter((q) => /^Freno de vuelta/.test(q))
-  if (quitados !== 2 || devueltos.length !== 2 || !devueltos.some((q) => /se apagó solo/.test(q)) || !devueltos.some((q) => /lo apagó la persona/.test(q))) return `freno: «Lo que hizo Levy» no tiene las 2 activaciones y las 2 desactivaciones (${quitados} y ${devueltos.length})`
-  log('freno: solo en «Sin preguntar», exige la frase exacta en el daemon, se apaga solo al cambiar de modo y con un clic, y queda en «Lo que hizo Levy»')
+  const t = r.j.texto
+  if (!t || typeof t.version !== 'string' || typeof t.sha256 !== 'string' || typeof t.cuerpo !== 'string' || !Array.isArray(t.casillas)) return `autónomo: el GET no trae el texto con versión, huella, cuerpo y casillas (${JSON.stringify(r.j).slice(0, 200)})`
+  if (!Array.isArray(r.j.modos) || !r.j.modos.includes('autonomo') || r.j.modos.includes('libre')) return `autónomo: los modos no son los de 0.2.15 (${JSON.stringify(r.j.modos)})`
+  if ((r = await fijar('autonomo')).st !== 409 || r.j.code !== 'consentimiento') return `autónomo: sin aceptar respondió ${r.st} ${JSON.stringify(r.j).slice(0, 160)} (se esperaba 409 consentimiento)`
+  if ((r = await mandar({ modo: 'autonomo', via: 'ajustes', acepto: { version: t.version, sha256: '0'.repeat(64) } })).st !== 409 || r.j.code !== 'version') return `autónomo: con otra huella respondió ${r.st} ${JSON.stringify(r.j).slice(0, 160)} (se esperaba 409 version)`
+  if ((await leer()).j.modo !== 'carpeta') return 'autónomo: un intento rechazado cambió el modo'
+  r = await mandar({ modo: 'autonomo', via: 'ajustes', acepto: { version: t.version, sha256: t.sha256 } })
+  if (r.st !== 200 || r.j.modo !== 'autonomo' || r.j.consentimiento?.version !== t.version || r.j.consentimiento?.sha256 !== t.sha256) return `autónomo: aceptar respondió ${r.st} ${JSON.stringify(r.j).slice(0, 200)}`
+  if ((await leer()).j.modo !== 'autonomo') return 'autónomo: no quedó guardado'
+  if ((r = await mandar({ modo: 'carpeta', via: 'pildora' })).j.modo !== 'carpeta' || !r.j.consentimiento) return `autónomo: «Volver a preguntar» no volvió a «carpeta» o borró el consentimiento (${JSON.stringify(r.j).slice(0, 200)})`
+  if ((r = await fijar('autonomo')).st !== 200 || r.j.modo !== 'autonomo') return `autónomo: con el consentimiento vigente no volvió sin aceptar otra vez (${r.st})`
+  if ((r = await mandar({ retirar: true, via: 'ajustes' })).st !== 200 || r.j.modo !== 'carpeta' || r.j.consentimiento) return `autónomo: retirar respondió ${r.st} ${JSON.stringify(r.j).slice(0, 200)}`
+  if ((r = await fijar('autonomo')).st !== 409) return `autónomo: tras retirar, volvió sin aceptar (${r.st})`
+  if ((await fijar('preguntar')).j.modo !== 'preguntar') return 'autónomo: no se pudo volver a «Preguntar siempre»'
+  const bit = await (await fetch(`${base}/api/seguridad/bitacora?limite=50`, { headers: { cookie } })).json().catch(() => ({}))
+  const ques = (bit.acciones ?? []).map((a) => a.que ?? '')
+  if (!ques.some((q) => /aceptado \(texto /.test(q))) return 'autónomo: la aceptación no quedó en «Lo que hizo Levy»'
+  if (!ques.some((q) => /Consentimiento del modo .+ retirado/.test(q))) return 'autónomo: el retiro no quedó en «Lo que hizo Levy»'
+  if (!ques.some((q) => /Permisos de Levy: .+ \(desde pildora\)/.test(q))) return 'autónomo: la vuelta desde la píldora no quedó en «Lo que hizo Levy»'
+  log(`autónomo: pide el texto ${t.version} con sus dos casillas, rechaza otra huella, se activa, vuelve en un clic, se retira y queda en «Lo que hizo Levy»`)
   return null
 }
 
