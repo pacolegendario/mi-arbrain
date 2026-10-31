@@ -1,6 +1,6 @@
 {
  "semilla": {
-  "version": "0.2.10",
+  "version": "0.2.17",
   "archivos": [
    ".claude/daily/.gitkeep",
    ".claude/diario/.gitkeep",
@@ -10,6 +10,7 @@
    ".claude/memory/MEMORY-indice.md",
    ".claude/memory/MEMORY-user.md",
    ".claude/memory/MEMORY.md",
+   ".claude/memory/RETRATO.md",
    ".claude/memory/feedback/.gitkeep",
    ".claude/memory/feedback/README.md",
    ".claude/memory/project/.gitkeep",
@@ -23,7 +24,8 @@
    ".claude/now.md",
    ".claude/plan/calendario.json",
    ".claude/plan/habitos.json",
-   ".claude/plan/objetivos.md"
+   ".claude/plan/objetivos.md",
+   "mi-marca/tema.css"
   ]
  }
 }
